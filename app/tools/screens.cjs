@@ -1,4 +1,4 @@
-// App screenshots for the README, from the built demo.
+// App screenshot for the README, from the built demo.
 // usage (from app/): NODE_PATH=$(npm root -g) node tools/screens.cjs <docs_dir> <out_dir>
 const { chromium } = require('playwright');
 const path = require('path');
@@ -7,9 +7,6 @@ const http = require('http');
 
 const [DOCS, OUT] = process.argv.slice(2);
 const SHOTS = [
-  { file: 'layers_twist.jpg', ex: 'cone-twist', tab: 'layers', mode: 'thari', at: 0.7 },
-  { file: 'toolpath_bracket.jpg', ex: 'bracket', tab: 'toolpath', mode: 'thari', at: 0.55 },
-  { file: 'toolpath_bracket_flat.jpg', ex: 'bracket', tab: 'toolpath', mode: 'flat', at: 0.55 },
   { file: 'twin_cone.jpg', ex: 'cone-twist', tab: 'twin', mode: 'thari', at: 0.8 },
 ];
 fs.mkdirSync(OUT, { recursive: true });

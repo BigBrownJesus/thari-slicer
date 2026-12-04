@@ -2,9 +2,9 @@
 
 Slices FDM parts along their FEA stress field instead of flat layers, so filament runs with the load. Browser app, 5-axis toolpaths, CalculiX `.frd` input.
 
-![The same bar under three loads, sliced flat (top) and by Thari (bottom), printing on the 5-axis twin](images/bar_compare.gif)
+![Flat slicer against Thari on four load cases: twin print, close-up, CalculiX result](images/thari_vs_flat.gif)
 
-The same 120 × 20 × 20 mm bar under three loads: flat slicer on the top row, Thari on the bottom row, both printing on the 5-axis twin. Bead colour is the angle between the bead and the load: blue runs with the load, red runs across it.
+Flat slicer on the left, Thari on the right, one load case at a time: the part printing on the 5-axis twin, a close-up of the beads or layers, then a CalculiX run of both printed parts under the same load. Bead colour is the angle between the bead and the load: blue runs with the load, red runs across it. Same video as [MP4](images/thari_vs_flat.mp4).
 
 - Demo with six examples: https://bigbrownjesus.github.io/thari-slicer/
 - App without examples, for your own results: [dist/Thari_Slicer_1A.html](dist/Thari_Slicer_1A.html). Download it and open it in Chrome, Edge or Firefox; nothing to install.
@@ -45,17 +45,55 @@ The flat reference is what a 3-axis slicer prints for a solid part: planar 0.4 m
 | Cone hull, side load, 50 N | 81% | 10° | 68° | 11° | 75° | 58° / 70° |
 | L-bracket, in-plane bend, 50 N | 53% | 0° | 0° | 0.6° | 45° | 0° / 1° |
 
-- Bar, pull and side load. The stress lies in flat layers already, so the layers stay flat and the head stays vertical. The gain is bead direction: along the bar instead of ±45°. A conventional slicer with the infill angle set to 0° matches these two cases. Thari takes the angle from the FEA, which matters where it changes across the part, as on the L-bracket.
+- Bar, pull and side load. The stress lies in flat layers already, so the layers stay flat and the head stays vertical. The difference is bead direction: along the bar instead of ±45°. A conventional slicer with the infill angle set to 0° matches these two cases. Thari takes the angle from the FEA, which matters where it changes across the part, as on the L-bracket.
 - Bar, twist. The load runs as a 45° helix round the bar. On the top and bottom faces it lies in flat layers and the beads turn to it: 4° to 7° away from the edges. On the side faces it crosses every flat layer at 45°. Winding the layers into a helix needs a closed section; the solid bar has none, so its layers stay nearly flat and the side faces stay at 45°.
 - Cone hull, twist. The hull is a closed section, so the layers wind into a 90-start helix: 15.5° against 41.7°. Without the helix the layers reach only 37.4°.
 - Cone hull, side load. The layers align (10° against 68°), but 42% of the part needs more than 60° of nozzle tilt and 13% of its skin overhangs. Printing it upright is the wrong orientation for bending; part orientation search is not in 1A.
 - L-bracket. The layers stay flat and the beads curve round the corner.
 
-![Curved layers on the twist cone: a 90-start helix](images/layers_twist.jpg)
+## Printed-part FEA
 
-| Thari | Flat slicer |
-| --- | --- |
-| ![L-bracket toolpath, Thari](images/toolpath_bracket.jpg) | ![L-bracket toolpath, flat slicer](images/toolpath_bracket_flat.jpg) |
+Angles say where the load runs; they do not say how much stronger the print is. Each example is therefore re-run in CalculiX twice under its original load, with the material oriented as each slicer prints it, and every bead is checked for failure in its own frame.
+
+- Flat slice: every layer a [+45/−45] laminate, homogenised stiffness.
+- Thari slice: each element takes the bead direction and layer normal from the slice, in orientation groups binned to 7.5° (258 to 2,666 groups per part).
+- In the layer: plane-stress Tsai-Hill on the stresses along and across the bead.
+- Across layers: quadratic delamination check on tension and shear across the layer. Compression pressing the layers together does not open them and is left out.
+- First failure: the load at which the worst 1% of bead length reaches the limit. The ratio is that load for Thari over that load for flat.
+
+| Example | First failure, Thari / flat | Fails first, flat | Fails first, Thari | Interlayer shear strength 0.7× / 1.4× |
+| --- | --- | --- | --- | --- |
+| Cone hull, twist | 2.05× | across layers | in the layer | 2.49× / 1.46× |
+| Cone hull, side load | 2.03× | across layers | half in, half across | 1.76× / 2.00× |
+| Bar, pull | 1.13× | in the layer | in the layer | 1.13× / 1.13× |
+| Bar, side load | 1.12× | in the layer | in the layer | 1.12× / 1.12× |
+| L-bracket | 1.13× | in the layer | in the layer | 1.13× / 1.13× |
+| Bar, twist | 1.00× | across layers | across layers | 1.00× / 1.04× |
+
+- Turning the layers is what doubles first-failure load: both cone cases fail across flat layers and in the layer with Thari.
+- Bead direction alone is worth 12% to 13%: bar pull, bar side load, L-bracket. Printed PETG coupons give the same size of effect: 55.2 MPa at 0° raster against 48.6 MPa at 45° (Popa et al. 2025).
+- The solid bar under twist gains nothing: its side faces carry the twist across flat layers in both slices.
+- The cone under side load gains 2× but needs 70° of nozzle tilt at the 99th percentile and has 13% of its skin in overhang; as sliced, it is not a printable part.
+
+Material, printed PETG:
+
+| Value | MPa | Source |
+| --- | --- | --- |
+| Tension along the bead | 55.2 | Popa et al. 2025, 0° raster |
+| Tension across beads, in the layer | 48.9 | Popa et al. 2025, 90° raster |
+| Shear in the layer | 28.2 | Popa et al. 2025 |
+| Tension across layers | 23.8 | Amza et al. 2021 ratio of vertical to horizontal builds, 15.3 / 31.3, applied to Popa's 45° value, 48.6 |
+| Shear across layers | 23.8 | Assumed equal to tension across layers |
+| Compression in the layer | as tension | Assumed; no data for printed PETG found |
+| Moduli along, across, between layers | 1700, 1650, 1600 | Near Amza et al. 2021: 1648 in plane, 1601 across layers |
+
+The stiffness of printed PETG is nearly the same in every direction, so both runs give almost the same stress field; the difference is in how that stress meets the weak joints. These are model predictions from handbook strengths, not tests. The tension-first rule assumes compression across layers is harmless, which printed PETG supports (Mercado-Colmenero et al. 2020: compressive yield 22.5 MPa for specimens built in Z, against 19.6 and 14.0 MPa built in X and Y); coupon tests set the real ratios.
+
+![Hollow cone: layer lines and failure index, flat slicer against Thari](images/cone_compare.png)
+
+![Bar: top-layer beads and failure index, flat slicer against Thari](images/bar_compare.png)
+
+Sources: [Popa, Galatanu, Marsavina 2025, doi 10.3221/IGF-ESIS.73.11](https://www.fracturae.com/index.php/fis/article/view/5416) · [Amza et al. 2021, doi 10.3390/polym13040562](https://pmc.ncbi.nlm.nih.gov/articles/PMC7918060) · [Mercado-Colmenero et al. 2020, doi 10.3390/polym12102202](https://pmc.ncbi.nlm.nih.gov/articles/PMC7600181)
 
 ![Twin playback on the twist cone](images/twin_cone.jpg)
 
@@ -76,10 +114,11 @@ Method after [S3-Slicer](https://guoxinfang.github.io/S3_Slicer) (Zhang, Fang et
 - JavaScript app against the Python reference (`python/`) on the cone, mask and layers: layer field equal to 2e-7 mm at every node; mask, loaded zone, seam step, layer count and every layer metric identical. Bead paths are in the app only.
 - Bead volume. The flat reference fills the part at 0.4 × 0.45 mm per bead, so its bead length is a volume check. Thari against flat: bar pull 269 m against 267 m, bar side 265 against 267, cone twist 219 against 221, L-bracket 56.6 against 57.8. Bar twist 237 against 267 and cone side 206 against 221, where the curved layers run up to 0.5 and 0.7 mm thick; the G-code extrudes for the local thickness.
 - Browser: all six examples in both slices, every tab, `.frd` and STL upload, STL misalignment warning, playback, exports, phone width, no page errors. Without WebGL the app still slices and reports; only the 3D view is replaced by a notice.
+- Printed-part FEA: the element order of every re-run `.inp` is checked against the `.frd` before materials are assigned. The bead-direction gain matches the published 0° against 45° coupon ratio (1.13 against 1.14).
 
 ## Limits of 1A
 
-- No FEA inside the app; results come from PrePoMax, CalculiX or another tool writing CalculiX `.frd`.
+- No FEA inside the app; results come from PrePoMax, CalculiX or another tool writing CalculiX `.frd`. The printed-part check runs from the command line (`app/tools/fea_printed.mjs`), not in the app.
 - One load case per slice; combining cases (hover, turn, landing) is not implemented.
 - No part orientation search, no head collision check, no perimeters.
 - The helical seam winds round a vertical axis only.
@@ -95,7 +134,7 @@ Method after [S3-Slicer](https://guoxinfang.github.io/S3_Slicer) (Zhang, Fang et
 | `docs/` | The demo site served by GitHub Pages: `index.html` and the six examples in `examples.pack`. GitHub's file view shows `index.html` as source only; open the Pages link above. |
 | `app/` | App source: `src/core.js` (pipeline and flat reference), `src/app.js` (interface, twin), build, tests, image tools |
 | `python/` | Python reference for the mask and layers: `vms_fea_to_mask.py`, `vms_layers.py` (vms: vector-mask slicing, the method) |
-| `examples/` | Test parts: generator scripts, STL, CalculiX `.inp` and `.frd` results |
+| `examples/` | Test parts: generator scripts, STL, CalculiX `.inp` and `.frd` results; `fea_printed/` holds the printed-part FEA results |
 | `images/` | README images |
 
 Build the app (Node 18+):
@@ -113,11 +152,19 @@ Tests, from `app/`:
 - `node test/node_run.mjs <file.frd> <auto|none>`: the Thari pipeline in Node with every metric.
 - `node test/browser.cjs ../docs/index.html <out_dir> [file.frd]`: the built demo in a headless browser (needs Playwright).
 
-Images, from `app/` (needs Playwright, Pillow and ffmpeg):
+Printed-part FEA, from `app/` (`ccx` on PATH), once per example:
 
 ```
-node tools/render_twin.cjs ../docs <frames_dir> tools/bar_compare.json
-python tools/compose_compare.py <frames_dir> tools/bar_compare.json ../images/bar_compare.gif ../images/bar_compare.png
+node tools/fea_printed.mjs ../examples/cone/cone_twist.inp ../examples/cone/cone_twist.frd ../examples/fea_printed
+```
+
+Images, from `app/` (needs Playwright, Pillow and ffmpeg; the FEA results above first):
+
+```
+node tools/render_story.cjs ../docs ../examples/fea_printed <frames_dir> tools/story.json
+python tools/compose_story.py <frames_dir> ../examples/fea_printed ../images/thari_vs_flat.gif ../images/thari_vs_flat.mp4
+node tools/render_figs.cjs ../docs ../examples/fea_printed <panels_dir> tools/figs.json
+python tools/compose_figs.py <panels_dir> ../examples/fea_printed <panels_dir>/metrics.json ../images
 node tools/screens.cjs ../docs ../images
 ```
 

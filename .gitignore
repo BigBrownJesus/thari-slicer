@@ -6,3 +6,5 @@ examples/cone/masks/
 examples/cone/layers/
 examples/bracket/masks/
 examples/bracket/layers/
+examples/fea_printed/*.inp
+examples/fea_printed/*.frd
