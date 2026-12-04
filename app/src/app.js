@@ -963,5 +963,5 @@ if (!b64 && __EXAMPLES_URL__) {
     .catch(() => { busy(null); worker.postMessage({ cmd: 'init', b64: '' }); });
 } else worker.postMessage(initMsg());
 requestAnimationFrame(loop);
-window.__vms = { S, P, M, data, sets, setTab, setLayer, slice, loadExample, poseAt, applyPose, twin, useSet, frame, renderer, scene, camera, controls, obj };
+window.__vms = { S, P, M, data, sets, setTab, setLayer, slice, loadExample, poseAt, applyPose, twin, useSet, frame, renderer, scene, camera, controls, obj, bed, machine };
 }

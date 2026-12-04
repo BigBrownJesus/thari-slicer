@@ -1,0 +1,725 @@
+{
+ "scale": 2,
+ "panels": [
+  {
+   "file": "cone_twist_flat_lines.png",
+   "example": "cone-twist",
+   "mode": "flat",
+   "kind": "lines",
+   "size": [
+    420,
+    480
+   ],
+   "view": {
+    "target": [
+     0,
+     0,
+     58
+    ],
+    "dir": [
+     0,
+     -1,
+     0.12
+    ],
+    "dist": 200
+   }
+  },
+  {
+   "file": "cone_twist_thari_lines.png",
+   "example": "cone-twist",
+   "mode": "thari",
+   "kind": "lines",
+   "size": [
+    420,
+    480
+   ],
+   "view": {
+    "target": [
+     0,
+     0,
+     58
+    ],
+    "dir": [
+     0,
+     -1,
+     0.12
+    ],
+    "dist": 200
+   }
+  },
+  {
+   "file": "cone_twist_flat_fea.png",
+   "example": "cone-twist",
+   "mode": "flat",
+   "kind": "fea",
+   "job": "cone_twist",
+   "size": [
+    420,
+    480
+   ],
+   "view": {
+    "target": [
+     0,
+     0,
+     58
+    ],
+    "dir": [
+     0,
+     -1,
+     0.12
+    ],
+    "dist": 200
+   }
+  },
+  {
+   "file": "cone_twist_thari_fea.png",
+   "example": "cone-twist",
+   "mode": "thari",
+   "kind": "fea",
+   "job": "cone_twist",
+   "size": [
+    420,
+    480
+   ],
+   "view": {
+    "target": [
+     0,
+     0,
+     58
+    ],
+    "dir": [
+     0,
+     -1,
+     0.12
+    ],
+    "dist": 200
+   }
+  },
+  {
+   "file": "cone_side_flat_lines.png",
+   "example": "cone-side",
+   "mode": "flat",
+   "kind": "lines",
+   "size": [
+    420,
+    480
+   ],
+   "view": {
+    "target": [
+     0,
+     0,
+     58
+    ],
+    "dir": [
+     -1,
+     -0.6,
+     0.15
+    ],
+    "dist": 200
+   }
+  },
+  {
+   "file": "cone_side_thari_lines.png",
+   "example": "cone-side",
+   "mode": "thari",
+   "kind": "lines",
+   "size": [
+    420,
+    480
+   ],
+   "view": {
+    "target": [
+     0,
+     0,
+     58
+    ],
+    "dir": [
+     -1,
+     -0.6,
+     0.15
+    ],
+    "dist": 200
+   }
+  },
+  {
+   "file": "cone_side_flat_fea.png",
+   "example": "cone-side",
+   "mode": "flat",
+   "kind": "fea",
+   "job": "cone_side",
+   "size": [
+    420,
+    480
+   ],
+   "view": {
+    "target": [
+     0,
+     0,
+     58
+    ],
+    "dir": [
+     -1,
+     -0.6,
+     0.15
+    ],
+    "dist": 200
+   }
+  },
+  {
+   "file": "cone_side_thari_fea.png",
+   "example": "cone-side",
+   "mode": "thari",
+   "kind": "fea",
+   "job": "cone_side",
+   "size": [
+    420,
+    480
+   ],
+   "view": {
+    "target": [
+     0,
+     0,
+     58
+    ],
+    "dir": [
+     -1,
+     -0.6,
+     0.15
+    ],
+    "dist": 200
+   }
+  },
+  {
+   "file": "bar_axial_flat_beads.png",
+   "example": "bar-axial",
+   "mode": "flat",
+   "kind": "beads",
+   "size": [
+    480,
+    320
+   ],
+   "window": {
+    "x0": 18,
+    "x1": 62,
+    "z": 19.4
+   },
+   "view": {
+    "target": [
+     40,
+     0,
+     20
+    ],
+    "dir": [
+     0,
+     -0.0001,
+     1
+    ],
+    "dist": 46
+   },
+   "overlay": {
+    "arrows": [
+     {
+      "from": [
+       23,
+       -5,
+       20.8
+      ],
+      "to": [
+       57,
+       -5,
+       20.8
+      ],
+      "r": 0.32,
+      "both": true
+     },
+     {
+      "from": [
+       23,
+       5,
+       20.8
+      ],
+      "to": [
+       57,
+       5,
+       20.8
+      ],
+      "r": 0.32,
+      "both": true
+     }
+    ]
+   }
+  },
+  {
+   "file": "bar_axial_thari_beads.png",
+   "example": "bar-axial",
+   "mode": "thari",
+   "kind": "beads",
+   "size": [
+    480,
+    320
+   ],
+   "window": {
+    "x0": 18,
+    "x1": 62,
+    "z": 19.4
+   },
+   "view": {
+    "target": [
+     40,
+     0,
+     20
+    ],
+    "dir": [
+     0,
+     -0.0001,
+     1
+    ],
+    "dist": 46
+   },
+   "overlay": {
+    "arrows": [
+     {
+      "from": [
+       23,
+       -5,
+       20.8
+      ],
+      "to": [
+       57,
+       -5,
+       20.8
+      ],
+      "r": 0.32,
+      "both": true
+     },
+     {
+      "from": [
+       23,
+       5,
+       20.8
+      ],
+      "to": [
+       57,
+       5,
+       20.8
+      ],
+      "r": 0.32,
+      "both": true
+     }
+    ]
+   }
+  },
+  {
+   "file": "bar_axial_flat_fea.png",
+   "example": "bar-axial",
+   "mode": "flat",
+   "kind": "fea",
+   "job": "bar_axial",
+   "size": [
+    480,
+    320
+   ],
+   "view": {
+    "target": [
+     60,
+     0,
+     8
+    ],
+    "dir": [
+     0.35,
+     -1,
+     0.6
+    ],
+    "dist": 150
+   }
+  },
+  {
+   "file": "bar_axial_thari_fea.png",
+   "example": "bar-axial",
+   "mode": "thari",
+   "kind": "fea",
+   "job": "bar_axial",
+   "size": [
+    480,
+    320
+   ],
+   "view": {
+    "target": [
+     60,
+     0,
+     8
+    ],
+    "dir": [
+     0.35,
+     -1,
+     0.6
+    ],
+    "dist": 150
+   }
+  },
+  {
+   "file": "bar_side_flat_beads.png",
+   "example": "bar-side",
+   "mode": "flat",
+   "kind": "beads",
+   "size": [
+    480,
+    320
+   ],
+   "window": {
+    "x0": 18,
+    "x1": 62,
+    "z": 19.4
+   },
+   "view": {
+    "target": [
+     40,
+     0,
+     20
+    ],
+    "dir": [
+     0,
+     -0.0001,
+     1
+    ],
+    "dist": 46
+   },
+   "overlay": {
+    "arrows": [
+     {
+      "from": [
+       23,
+       -8,
+       20.8
+      ],
+      "to": [
+       57,
+       -8,
+       20.8
+      ],
+      "r": 0.32,
+      "both": true
+     },
+     {
+      "from": [
+       23,
+       8,
+       20.8
+      ],
+      "to": [
+       57,
+       8,
+       20.8
+      ],
+      "r": 0.32,
+      "both": true
+     }
+    ]
+   }
+  },
+  {
+   "file": "bar_side_thari_beads.png",
+   "example": "bar-side",
+   "mode": "thari",
+   "kind": "beads",
+   "size": [
+    480,
+    320
+   ],
+   "window": {
+    "x0": 18,
+    "x1": 62,
+    "z": 19.4
+   },
+   "view": {
+    "target": [
+     40,
+     0,
+     20
+    ],
+    "dir": [
+     0,
+     -0.0001,
+     1
+    ],
+    "dist": 46
+   },
+   "overlay": {
+    "arrows": [
+     {
+      "from": [
+       23,
+       -8,
+       20.8
+      ],
+      "to": [
+       57,
+       -8,
+       20.8
+      ],
+      "r": 0.32,
+      "both": true
+     },
+     {
+      "from": [
+       23,
+       8,
+       20.8
+      ],
+      "to": [
+       57,
+       8,
+       20.8
+      ],
+      "r": 0.32,
+      "both": true
+     }
+    ]
+   }
+  },
+  {
+   "file": "bar_side_flat_fea.png",
+   "example": "bar-side",
+   "mode": "flat",
+   "kind": "fea",
+   "job": "bar_side",
+   "size": [
+    480,
+    320
+   ],
+   "view": {
+    "target": [
+     60,
+     0,
+     8
+    ],
+    "dir": [
+     0.35,
+     -1,
+     0.6
+    ],
+    "dist": 150
+   }
+  },
+  {
+   "file": "bar_side_thari_fea.png",
+   "example": "bar-side",
+   "mode": "thari",
+   "kind": "fea",
+   "job": "bar_side",
+   "size": [
+    480,
+    320
+   ],
+   "view": {
+    "target": [
+     60,
+     0,
+     8
+    ],
+    "dir": [
+     0.35,
+     -1,
+     0.6
+    ],
+    "dist": 150
+   }
+  },
+  {
+   "file": "bar_twist_flat_beads.png",
+   "example": "bar-twist",
+   "mode": "flat",
+   "kind": "beads",
+   "size": [
+    480,
+    320
+   ],
+   "window": {
+    "x0": 18,
+    "x1": 62,
+    "z": 19.4
+   },
+   "view": {
+    "target": [
+     40,
+     0,
+     20
+    ],
+    "dir": [
+     0,
+     -0.0001,
+     1
+    ],
+    "dist": 46
+   },
+   "overlay": {
+    "arrows": [
+     {
+      "from": [
+       22.9,
+       5.6,
+       20.8
+      ],
+      "to": [
+       34.9,
+       -6.4,
+       20.8
+      ],
+      "r": 0.32,
+      "both": true
+     },
+     {
+      "from": [
+       34,
+       6,
+       20.8
+      ],
+      "to": [
+       46,
+       -6,
+       20.8
+      ],
+      "r": 0.32,
+      "both": true
+     },
+     {
+      "from": [
+       45.1,
+       6.4,
+       20.8
+      ],
+      "to": [
+       57.1,
+       -5.6,
+       20.8
+      ],
+      "r": 0.32,
+      "both": true
+     }
+    ]
+   }
+  },
+  {
+   "file": "bar_twist_thari_beads.png",
+   "example": "bar-twist",
+   "mode": "thari",
+   "kind": "beads",
+   "size": [
+    480,
+    320
+   ],
+   "window": {
+    "x0": 18,
+    "x1": 62,
+    "z": 19.4
+   },
+   "view": {
+    "target": [
+     40,
+     0,
+     20
+    ],
+    "dir": [
+     0,
+     -0.0001,
+     1
+    ],
+    "dist": 46
+   },
+   "overlay": {
+    "arrows": [
+     {
+      "from": [
+       22.9,
+       5.6,
+       20.8
+      ],
+      "to": [
+       34.9,
+       -6.4,
+       20.8
+      ],
+      "r": 0.32,
+      "both": true
+     },
+     {
+      "from": [
+       34,
+       6,
+       20.8
+      ],
+      "to": [
+       46,
+       -6,
+       20.8
+      ],
+      "r": 0.32,
+      "both": true
+     },
+     {
+      "from": [
+       45.1,
+       6.4,
+       20.8
+      ],
+      "to": [
+       57.1,
+       -5.6,
+       20.8
+      ],
+      "r": 0.32,
+      "both": true
+     }
+    ]
+   }
+  },
+  {
+   "file": "bar_twist_flat_fea.png",
+   "example": "bar-twist",
+   "mode": "flat",
+   "kind": "fea",
+   "job": "bar_twist",
+   "size": [
+    480,
+    320
+   ],
+   "view": {
+    "target": [
+     60,
+     0,
+     8
+    ],
+    "dir": [
+     0.35,
+     -1,
+     0.6
+    ],
+    "dist": 150
+   }
+  },
+  {
+   "file": "bar_twist_thari_fea.png",
+   "example": "bar-twist",
+   "mode": "thari",
+   "kind": "fea",
+   "job": "bar_twist",
+   "size": [
+    480,
+    320
+   ],
+   "view": {
+    "target": [
+     60,
+     0,
+     8
+    ],
+    "dir": [
+     0.35,
+     -1,
+     0.6
+    ],
+    "dist": 150
+   }
+  }
+ ]
+}

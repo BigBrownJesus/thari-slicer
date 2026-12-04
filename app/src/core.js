@@ -819,7 +819,7 @@ export function beadPaths(layers, bead, P0, loadedTet, dTet) {
   // dTet: element bead direction (nt*3); gives each segment's angle to the load in loaded tets
   const { pos, nrm, P, gm, tri, vStart, tStart, tetOfTri } = layers;
   const nL = vStart.length - 1;
-  const pts = [], nrmOut = [], thick = [], ptLoaded = [], ptAngle = [], pathStart = [0], pathLayer = [];
+  const pts = [], nrmOut = [], thick = [], ptLoaded = [], ptAngle = [], ptTet = [], pathStart = [0], pathLayer = [];
   const segAng = [], segLen = [];
   let cur = null, totalLen = 0;
   for (let L = 0; L < nL; L++) {
@@ -907,12 +907,14 @@ export function beadPaths(layers, bead, P0, loadedTet, dTet) {
         thick.push(pT[i]);
         ptLoaded.push(pL[i]);
         ptAngle.push(255);
+        ptTet.push(-1);
         if (k) {
           const j = poly[k - 1];
           const sx = pP[i * 3] - pP[j * 3], sy = pP[i * 3 + 1] - pP[j * 3 + 1], sz = pP[i * 3 + 2] - pP[j * 3 + 2];
           const len = Math.hypot(sx, sy, sz);
           totalLen += len;
           const e = segTet(j, i);
+          ptTet[ptTet.length - 1] = e;
           if (dTet && e >= 0 && loadedTet && loadedTet[e] && len > 1e-9) {
             const c = Math.abs(sx * dTet[e * 3] + sy * dTet[e * 3 + 1] + sz * dTet[e * 3 + 2]) / len;
             const ang = (Math.acos(Math.min(1, c)) * 180) / Math.PI;
@@ -922,7 +924,7 @@ export function beadPaths(layers, bead, P0, loadedTet, dTet) {
           }
         }
       }
-      if (poly.length > 1) ptAngle[ptAngle.length - poly.length] = a0;
+      if (poly.length > 1) { ptAngle[ptAngle.length - poly.length] = a0; ptTet[ptTet.length - poly.length] = ptTet[ptTet.length - poly.length + 1]; }
       const last = poly[poly.length - 1];
       cur = [pP[last * 3], pP[last * 3 + 1], pP[last * 3 + 2]];
       pathStart.push(pts.length / 3);
@@ -931,7 +933,7 @@ export function beadPaths(layers, bead, P0, loadedTet, dTet) {
   }
   return {
     pts: Float32Array.from(pts), nrm: Float32Array.from(nrmOut), thick: Float32Array.from(thick),
-    ptLoaded: Uint8Array.from(ptLoaded), ptAngle: Uint8Array.from(ptAngle), pathStart: Int32Array.from(pathStart),
+    ptLoaded: Uint8Array.from(ptLoaded), ptAngle: Uint8Array.from(ptAngle), ptTet: Int32Array.from(ptTet), pathStart: Int32Array.from(pathStart),
     pathLayer: Int32Array.from(pathLayer), length: totalLen, beadAngle: weightedPercentiles(segAng, segLen, [50, 90]),
   };
 }
