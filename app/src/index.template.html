@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thari Slicer 1A</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/*__CSS__*/
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <header class="top">
+    <button class="icon-btn menu-btn" id="btn-side" aria-label="Show settings" title="Settings">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">
+        <path d="M12 3h8v6l-2 4h-4l-2-4z" fill="#2f7cf6"/>
+        <path d="M15 13h2l-1 3z" fill="#9fc8ff"/>
+        <path d="M4 26c4-6 8-8 12-8s8 2 12 8" fill="none" stroke="#2f7cf6" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M4 30c4-5 8-6.5 12-6.5S24 25 28 30" fill="none" stroke="#6fa8ff" stroke-width="2.2" stroke-linecap="round" opacity=".7"/>
+      </svg>
+      <span class="name">Thari Slicer</span><span class="ver">1A</span>
+    </div>
+    <nav class="tabs" role="tablist" aria-label="Pipeline stage">
+      <button role="tab" data-tab="prepare" class="on">Prepare</button>
+      <button role="tab" data-tab="mask">Mask</button>
+      <button role="tab" data-tab="layers">Layers</button>
+      <button role="tab" data-tab="toolpath">Toolpath</button>
+      <button role="tab" data-tab="twin">Twin</button>
+    </nav>
+    <div class="actions">
+      <button class="ghost" id="btn-export" aria-haspopup="menu">Export</button>
+      <button class="ghost" id="btn-about">About</button>
+      <button class="primary" id="btn-slice"><span class="lbl">Slice</span><span class="bar"></span></button>
+    </div>
+  </header>
+
+  <aside class="side" id="side">
+    <section class="sec">
+      <h2>Model</h2>
+      <label class="open" id="open">
+        <input type="file" id="file" accept=".frd,.FRD,.stl,.STL" multiple>
+        <span class="open-main">Open FEA result</span>
+        <span class="open-sub">CalculiX .frd with stress output, plus the part STL if you have it. Or drop them on the view.</span>
+      </label>
+      <div class="examples" id="examples"></div>
+    </section>
+    <section class="sec">
+      <h2>Vector mask</h2>
+      <label class="f"><span>Loaded threshold</span><input type="number" id="p-flagFrac" step="0.05" min="0.05" max="1"><em>× ref</em></label>
+      <p class="hint">Share of the 95th-percentile stress above which a node counts as loaded.</p>
+      <label class="f"><span>Tension ratio</span><input type="number" id="p-tensionRatio" step="0.1" min="0" max="5"></label>
+      <p class="hint">Follow compression where σ1 is below this × |σ3|.</p>
+    </section>
+    <section class="sec">
+      <h2>Layers</h2>
+      <label class="f"><span>Layer height</span><input type="number" id="p-layer" step="0.05" min="0.1" max="1.2"><em>mm</em></label>
+      <label class="f"><span>Load-to-layer tolerance</span><input type="number" id="p-beta" step="1" min="0" max="45"><em>°</em></label>
+      <label class="f"><span>Overhang limit</span><input type="number" id="p-overhang" step="5" min="0" max="80"><em>°</em></label>
+      <label class="f"><span>Nozzle tilt limit</span><input type="number" id="p-maxTilt" step="5" min="10" max="90"><em>°</em></label>
+      <p class="hint">90° means no limit.</p>
+      <label class="f"><span>Seam for closed sections</span>
+        <select id="p-seam"><option value="auto">Auto, vertical axis</option><option value="none">Off</option></select></label>
+      <label class="f"><span>Seam angle</span><input type="number" id="p-seamAngle" step="15" min="0" max="359"><em>°</em></label>
+      <p class="hint">The seam lets layers wind as a helix round a tube or hull under twist. Auto keeps it only where the solve finds the layers winding three or more layers per turn.</p>
+      <label class="f"><span>Loaded-zone weight</span><input type="number" id="p-wLoad" step="5" min="1" max="200"></label>
+    </section>
+    <section class="sec">
+      <h2>Toolpath</h2>
+      <label class="f"><span>Bead width</span><input type="number" id="p-bead" step="0.05" min="0.2" max="1.5"><em>mm</em></label>
+    </section>
+    <section class="sec">
+      <h2>Machine</h2>
+      <label class="f"><span>Head pivot to nozzle tip</span><input type="number" id="m-pivot" step="5" min="20" max="200" value="60"><em>mm</em></label>
+      <label class="f"><span>Print speed</span><input type="number" id="m-speed" step="5" min="1" max="300" value="25"><em>mm/s</em></label>
+      <label class="f"><span>Filament diameter</span><input type="number" id="m-fil" step="0.05" min="1" max="3" value="1.75"><em>mm</em></label>
+    </section>
+  </aside>
+
+  <main class="view" id="view">
+    <canvas id="gl" aria-label="3D view"></canvas>
+    <div class="ov tl">
+      <div class="seg" role="group" aria-label="View">
+        <button data-view="iso">Iso</button><button data-view="front">Front</button><button data-view="top">Top</button><button data-view="fit">Fit</button>
+      </div>
+      <div class="seg toggles" id="toggles"></div>
+    </div>
+    <div class="ov tr card" id="stats"></div>
+    <div class="ov bl legend" id="legend"></div>
+    <div class="ov rs" id="layerbar">
+      <span class="lv" id="layer-top">0</span>
+      <div class="vwrap"><input type="range" id="layer-range" min="0" max="0" value="0" aria-label="Top layer shown"></div>
+      <span class="lv dim">1</span>
+    </div>
+    <div class="ov bottom" id="playbar">
+      <button class="icon-btn" id="play" aria-label="Play">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path class="ic-play" d="M7 5l12 7-12 7z" fill="currentColor"/><path class="ic-pause" d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"/></svg>
+      </button>
+      <button class="icon-btn" id="restart" aria-label="Restart">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 6v12M18 6l-9 6 9 6z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+      </button>
+      <select id="speed" aria-label="Playback speed">
+        <option value="10">×10</option><option value="50">×50</option><option value="200" selected>×200</option><option value="1000">×1000</option><option value="5000">×5000</option>
+      </select>
+      <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Print progress">
+      <div class="readout" id="readout"></div>
+    </div>
+    <div class="ov center" id="busy" hidden>
+      <div class="busy-card"><div class="busy-stage" id="busy-stage">Working</div><div class="busy-bar"><i id="busy-fill"></i></div></div>
+    </div>
+    <div class="ov drop" id="drop" hidden><div>Drop the .frd, and the STL if you have it</div></div>
+    <div class="ov welcome" id="welcome" hidden>
+      <h1>Stress-aligned slicing, from your FEA result</h1>
+      <ol>
+        <li><b>Open the FEA result.</b> A CalculiX <code>.frd</code> file with stress output, as PrePoMax or CalculiX writes it. No FEA software is needed here.</li>
+        <li><b>Add the part STL, if you have it.</b> It is overlaid on the FEA mesh to check that both sit in the same position. Slicing uses the mesh inside the <code>.frd</code>.</li>
+        <li><b>Step through the tabs.</b> The part slices as soon as it loads: Mask, Layers, Toolpath, then the 5-axis Twin.</li>
+      </ol>
+      <label class="primary welcome-open"><input type="file" id="file2" accept=".frd,.FRD,.stl,.STL" multiple>Open files</label>
+      <p class="welcome-links" id="welcome-links"></p>
+    </div>
+    <div class="ov toast" id="toast" hidden></div>
+    <div class="ov nogl" id="nogl" hidden><b>3D view unavailable</b><span>This browser has WebGL turned off, so the part cannot be drawn. The slicer still runs: results show in the card, and Export works.</span></div>
+  </main>
+
+  <footer class="status" id="status"></footer>
+</div>
+
+<div class="menu" id="export-menu" role="menu" hidden>
+  <button role="menuitem" data-exp="csv">Toolpath points (.csv)<small>x, y, z, nozzle axis, layer, path, loaded</small></button>
+  <button role="menuitem" data-exp="gcode">G-code, 5-axis head (.gcode)<small>X Y Z of head pivot with B C; experimental</small></button>
+  <button role="menuitem" data-exp="obj">Curved layers (.obj)<small>every layer as its own object</small></button>
+  <button role="menuitem" data-exp="json">Slice report (.json)<small>settings and every metric</small></button>
+</div>
+
+<dialog id="about">
+  <form method="dialog" class="about">
+    <header><h2>Thari Slicer 1A</h2><button class="icon-btn" value="close" aria-label="Close">✕</button></header>
+    <p>Thari (தறி) is the Tamil handloom. Thari Slicer treats the printer as a loom: it turns an FEA stress result into stress-aligned, multi-axis toolpaths, so the filament runs along the load instead of across the weak joints between layers.</p>
+    <ol>
+      <li><b>Mask.</b> At every node, the bead direction is the main tension direction, or compression where that dominates. Nodes above the threshold are flagged as loaded.</li>
+      <li><b>Layers.</b> A layer-direction field keeps the load inside each layer, within the overhang and nozzle-tilt limits. A scalar field is solved whose level surfaces are the curved layers. Closed sections under twist get a seam, which lets the layers wind as a multi-start helix.</li>
+      <li><b>Toolpath.</b> A second field sets the bead spacing; inside each layer the beads follow the mask.</li>
+      <li><b>Twin.</b> Playback on a 5-axis printer with a tilting (B) and rotating (C) head: bed in Y, gantry in Z, head in X.</li>
+    </ol>
+    <p>Method after <a href="https://guoxinfang.github.io/S3_Slicer" target="_blank" rel="noopener">S3-Slicer</a> (Zhang, Fang et al., SIGGRAPH Asia 2022) and <a href="https://guoxinfang.github.io/ReinforcedFDM" target="_blank" rel="noopener">Reinforced FDM</a> (Fang, Zhang et al., SIGGRAPH Asia 2020). The tension-first direction rule and the seam for helical layers are additions in Thari.</p>
+    <p class="small">Input: ASCII CalculiX .frd with stress output, tetrahedral mesh (C3D4 or C3D10). Not in 1A: running FEA, part orientation search, head collision checks, perimeters. G-code export is experimental: check it against your machine's kinematics before printing.</p>
+    <p class="small" id="about-repo"></p>
+    <p class="small">Built by Rishi Nanthagopal.</p>
+  </form>
+</dialog>
+
+<script type="application/octet-stream" id="vms-examples">__EXAMPLES__</script>
+<script>
+/*__APP__*/
+</script>
+</body>
+</html>

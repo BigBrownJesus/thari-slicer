@@ -1,0 +1,27 @@
+{
+  "name": "thari-slicer",
+  "version": "1.0.0-1a",
+  "description": "Thari Slicer 1A: stress-aligned multi-axis FDM slicer in the browser",
+  "scripts": {
+    "examples": "node tools/pack_examples.mjs build/examples.bin.gz",
+    "build": "node build.mjs --bare --repo https://github.com/BigBrownJesus/thari-slicer --out ../dist/Thari_Slicer_1A.html && node build.mjs --repo https://github.com/BigBrownJesus/thari-slicer --out ../docs/index.html",
+    "test": "node test/node_run.mjs ../examples/cone/cone_twist.frd auto"
+  },
+  "keywords": [
+    "3d-printing",
+    "fdm",
+    "multi-axis",
+    "slicer",
+    "fea",
+    "calculix",
+    "stress-aligned"
+  ],
+  "author": "Rishi Nanthagopal",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "esbuild": "^0.24.0",
+    "three": "^0.170.0"
+  },
+  "type": "module",
+  "private": true
+}

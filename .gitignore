@@ -1,0 +1,8 @@
+node_modules
+app/build/
+__pycache__/
+*.pyc
+examples/cone/masks/
+examples/cone/layers/
+examples/bracket/masks/
+examples/bracket/layers/
