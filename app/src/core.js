@@ -486,7 +486,35 @@ export function seamShift(mesh, p) {
       for (let k = 0; k < 4; k++) S[e * 4 + k] = yl[k] >= 0 ? 1 : 0;
     }
   }
-  return { S, ncross };
+  // share of the vertical axis inside material: a solid part has no hole to wind round
+  const NS = 200, hit = new Uint8Array(NS), z0 = lo[2], dz = (hi[2] - lo[2]) / NS;
+  for (let e = 0; e < nt; e++) {
+    let xmin = Infinity, xmax = -Infinity, ymn = Infinity, ymx = -Infinity, zmn = Infinity, zmx = -Infinity;
+    for (let k = 0; k < 4; k++) {
+      const i = T[e * 4 + k];
+      const x = X[i * 3], y = X[i * 3 + 1], z = X[i * 3 + 2];
+      if (x < xmin) xmin = x; if (x > xmax) xmax = x; if (y < ymn) ymn = y; if (y > ymx) ymx = y;
+      if (z < zmn) zmn = z; if (z > zmx) zmx = z;
+    }
+    if (ax[0] < xmin || ax[0] > xmax || ax[1] < ymn || ax[1] > ymx) continue;
+    const a0 = T[e * 4] * 3, a1 = T[e * 4 + 1] * 3, a2 = T[e * 4 + 2] * 3, a3 = T[e * 4 + 3] * 3;
+    const m = [X[a1] - X[a0], X[a2] - X[a0], X[a3] - X[a0], X[a1 + 1] - X[a0 + 1], X[a2 + 1] - X[a0 + 1], X[a3 + 1] - X[a0 + 1],
+      X[a1 + 2] - X[a0 + 2], X[a2 + 2] - X[a0 + 2], X[a3 + 2] - X[a0 + 2]];
+    const det = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
+    if (Math.abs(det) < 1e-18) continue;
+    for (let s = Math.max(0, Math.floor((zmn - z0) / dz)); s < NS && z0 + (s + 0.5) * dz <= zmx; s++) {
+      if (hit[s]) continue;
+      const rx = ax[0] - X[a0], ry = ax[1] - X[a0 + 1], rz = z0 + (s + 0.5) * dz - X[a0 + 2];
+      const b1 = (rx * (m[4] * m[8] - m[5] * m[7]) - m[1] * (ry * m[8] - m[5] * rz) + m[2] * (ry * m[7] - m[4] * rz)) / det;
+      const b2 = (m[0] * (ry * m[8] - m[5] * rz) - rx * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * rz - ry * m[6])) / det;
+      const b3 = (m[0] * (m[4] * rz - ry * m[7]) - m[1] * (m[3] * rz - ry * m[6]) + rx * (m[3] * m[7] - m[4] * m[6])) / det;
+      const t = 1e-9;
+      if (b1 >= -t && b2 >= -t && b3 >= -t && b1 + b2 + b3 <= 1 + t) hit[s] = 1;
+    }
+  }
+  let nin = 0;
+  for (let s = 0; s < NS; s++) nin += hit[s];
+  return { S, ncross, axisFrac: nin / NS };
 }
 
 // ---------------------------------------------------------------- least-squares field solve (CG)
@@ -787,16 +815,18 @@ function nodalAverage(mesh, perTet, dim) {
   return acc;
 }
 
-export function beadPaths(layers, bead, P0, loadedTet) {
+export function beadPaths(layers, bead, P0, loadedTet, dTet) {
+  // dTet: element bead direction (nt*3); gives each segment's angle to the load in loaded tets
   const { pos, nrm, P, gm, tri, vStart, tStart, tetOfTri } = layers;
   const nL = vStart.length - 1;
-  const pts = [], nrmOut = [], thick = [], ptLoaded = [], pathStart = [0], pathLayer = [];
+  const pts = [], nrmOut = [], thick = [], ptLoaded = [], ptAngle = [], pathStart = [0], pathLayer = [];
+  const segAng = [], segLen = [];
   let cur = null, totalLen = 0;
   for (let L = 0; L < nL; L++) {
     const v0 = vStart[L], nv = vStart[L + 1] - v0;
     if (nv === 0) continue;
     const pointKey = new Map();
-    const pP = [], pN = [], pT = [], pLevel = [], pL = [], nb1 = [], nb2 = [];
+    const pP = [], pN = [], pT = [], pLevel = [], pL = [], nb1 = [], nb2 = [], te1 = [], te2 = [];
     const numericKey = nv * nv * 1e5 < 2 ** 52;
     const ip = (a, b, l, val) => {
       const u = Math.min(a, b), w = Math.max(a, b);
@@ -811,15 +841,16 @@ export function beadPaths(layers, bead, P0, loadedTet) {
       const m = Math.hypot(nx, ny, nz) || 1;
       pN.push(nx / m, ny / m, nz / m);
       pT.push(gm[a] + t * (gm[b] - gm[a]));
-      pLevel.push(l); pL.push(0); nb1.push(-1); nb2.push(-1);
+      pLevel.push(l); pL.push(0); nb1.push(-1); nb2.push(-1); te1.push(-1); te2.push(-1);
       id = pLevel.length - 1;
       pointKey.set(key, id);
       return id;
     };
-    const link = (a, b) => {
-      if (nb1[a] < 0) nb1[a] = b; else nb2[a] = b;
-      if (nb1[b] < 0) nb1[b] = a; else nb2[b] = a;
+    const link = (a, b, e) => {
+      if (nb1[a] < 0) { nb1[a] = b; te1[a] = e; } else { nb2[a] = b; te2[a] = e; }
+      if (nb1[b] < 0) { nb1[b] = a; te1[b] = e; } else { nb2[b] = a; te2[b] = e; }
     };
+    const segTet = (a, b) => (nb1[a] === b ? te1[a] : te2[a]);
     for (let t = tStart[L]; t < tStart[L + 1]; t++) {
       const a = tri[t * 3], b = tri[t * 3 + 1], c = tri[t * 3 + 2];
       const pa = P[a], pb = P[b], pc = P[c];
@@ -836,7 +867,7 @@ export function beadPaths(layers, bead, P0, loadedTet) {
         else if (sb !== sa && sb !== sc) { lone = b; o1 = c; o2 = a; }
         else { lone = c; o1 = a; o2 = b; }
         const i1 = ip(lone, o1, l, val), i2 = ip(lone, o2, l, val);
-        if (i1 !== i2) link(i1, i2);
+        if (i1 !== i2) link(i1, i2, tetOfTri[t]);
         if (loadedTet && loadedTet[tetOfTri[t]]) { pL[i1] = 1; pL[i2] = 1; }
       }
     }
@@ -868,17 +899,30 @@ export function beadPaths(layers, bead, P0, loadedTet) {
         const de = (pP[e * 3] - cur[0]) ** 2 + (pP[e * 3 + 1] - cur[1]) ** 2 + (pP[e * 3 + 2] - cur[2]) ** 2;
         if (de < ds) poly.reverse();
       }
+      let a0 = 255;
       for (let k = 0; k < poly.length; k++) {
         const i = poly[k];
         pts.push(pP[i * 3], pP[i * 3 + 1], pP[i * 3 + 2]);
         nrmOut.push(pN[i * 3], pN[i * 3 + 1], pN[i * 3 + 2]);
         thick.push(pT[i]);
         ptLoaded.push(pL[i]);
+        ptAngle.push(255);
         if (k) {
           const j = poly[k - 1];
-          totalLen += Math.hypot(pP[i * 3] - pP[j * 3], pP[i * 3 + 1] - pP[j * 3 + 1], pP[i * 3 + 2] - pP[j * 3 + 2]);
+          const sx = pP[i * 3] - pP[j * 3], sy = pP[i * 3 + 1] - pP[j * 3 + 1], sz = pP[i * 3 + 2] - pP[j * 3 + 2];
+          const len = Math.hypot(sx, sy, sz);
+          totalLen += len;
+          const e = segTet(j, i);
+          if (dTet && e >= 0 && loadedTet && loadedTet[e] && len > 1e-9) {
+            const c = Math.abs(sx * dTet[e * 3] + sy * dTet[e * 3 + 1] + sz * dTet[e * 3 + 2]) / len;
+            const ang = (Math.acos(Math.min(1, c)) * 180) / Math.PI;
+            segAng.push(ang); segLen.push(len);
+            ptAngle[ptAngle.length - 1] = Math.round(ang);
+            if (k === 1) a0 = Math.round(ang);
+          }
         }
       }
+      if (poly.length > 1) ptAngle[ptAngle.length - poly.length] = a0;
       const last = poly[poly.length - 1];
       cur = [pP[last * 3], pP[last * 3 + 1], pP[last * 3 + 2]];
       pathStart.push(pts.length / 3);
@@ -887,8 +931,22 @@ export function beadPaths(layers, bead, P0, loadedTet) {
   }
   return {
     pts: Float32Array.from(pts), nrm: Float32Array.from(nrmOut), thick: Float32Array.from(thick),
-    ptLoaded: Uint8Array.from(ptLoaded), pathStart: Int32Array.from(pathStart), pathLayer: Int32Array.from(pathLayer), length: totalLen,
+    ptLoaded: Uint8Array.from(ptLoaded), ptAngle: Uint8Array.from(ptAngle), pathStart: Int32Array.from(pathStart),
+    pathLayer: Int32Array.from(pathLayer), length: totalLen, beadAngle: weightedPercentiles(segAng, segLen, [50, 90]),
   };
+}
+
+// length-weighted percentiles of values v (weights w); null when empty
+function weightedPercentiles(v, w, pcts) {
+  if (!v.length) return pcts.map(() => null);
+  const idx = v.map((_, i) => i).sort((a, b) => v[a] - v[b]);
+  let tot = 0;
+  for (const x of w) tot += x;
+  return pcts.map((pc) => {
+    let acc = 0;
+    for (const i of idx) { acc += w[i]; if (acc >= (tot * pc) / 100) return Math.round(v[i] * 10) / 10; }
+    return Math.round(v[idx[idx.length - 1]] * 10) / 10;
+  });
 }
 
 // ---------------------------------------------------------------- full slice
@@ -912,12 +970,13 @@ export function slice(model, mesh, mask, p = DEFAULTS, progress = () => {}) {
   const zInit = new Float64Array(nc + 1);
   for (let i = 0; i < nc; i++) zInit[i] = X[i * 3 + 2];
 
-  let S = null, delta = 0, mTurn = 0, deltaFree = 0, ncross = 0;
+  let S = null, delta = 0, mTurn = 0, deltaFree = 0, ncross = 0, axisFrac = 0;
   progress('Layer field', 0.25);
   if (p.seam === 'auto') {
     const ss = seamShift(mesh, p);
     ncross = ss.ncross;
-    if (ncross > 0) {
+    axisFrac = ss.axisFrac;
+    if (ncross > 0 && axisFrac < 0.25) {
       const r = solveField(mesh, n, wt, ss.S, 'free', 0, pin, X[pin * 3 + 2], zInit);
       deltaFree = r.delta;
       mTurn = Math.round(deltaFree / p.layer);
@@ -979,20 +1038,24 @@ export function slice(model, mesh, mask, p = DEFAULTS, progress = () => {}) {
   const layers = extractLayers(mesh, Ge, S, levels, { P: Pn, Nn, gm: thickN });
   t = tick('layers', t);
 
-  progress('Bead paths', 0.85);
+  progress('Bead paths', 0.8);
+  const lp = layerPathField(layers, q);
   let pmin = Infinity;
-  for (let i = 0; i < nc; i++) if (Pn[i] < pmin) pmin = Pn[i];
-  const paths = beadPaths(layers, p.bead, pmin + p.bead / 2, em.loaded);
+  for (let i = 0; i < layers.P.length; i++) if (layers.P[i] < pmin) pmin = layers.P[i];
+  const paths = beadPaths(layers, p.bead, pmin + p.bead / 2, em.loaded, em.d);
   t = tick('paths', t);
 
   metrics.layers = levels.length;
   metrics.paths = paths.pathLayer.length;
   metrics.waypoints = paths.pts.length / 3;
   metrics.pathLengthM = Math.round(paths.length / 10) / 100;
+  [metrics.beadAngleMedian, metrics.beadAngleP90] = paths.beadAngle;
+  metrics.pathFieldMeanIterations = lp.meanIterations;
   metrics.layerFieldIterations = sol.info.iterations;
   metrics.layerFieldResidual = sol.info.relResidual;
   metrics.deltaFree = deltaFree;
   metrics.seamCrossTets = ncross;
+  metrics.seamAxisInMaterial = Math.round(axisFrac * 1000) / 1000;
   metrics.totalMs = Date.now() - t0;
   metrics.timing = timing;
 
@@ -1009,6 +1072,127 @@ export function slice(model, mesh, mask, p = DEFAULTS, progress = () => {}) {
     }
   }
   return { metrics, layers, paths, skinG, G, Ge, nAch, em, delta, mTurn };
+}
+
+// Bead spacing field solved on each layer surface: min sum_t area |grad P - q_t|^2 over the layer's
+// triangles (P1 elements, matrix-free CG, Jacobi). A per-layer solve lets the bead direction turn
+// from one layer to the next, which a single 3D field cannot do (twist in a solid section).
+export function layerPathField(layers, q, maxIter = 600, tol = 1e-6) {
+  const { pos, tri, vStart, tStart, tetOfTri } = layers;
+  const P = layers.P;
+  const nL = vStart.length - 1;
+  let iterSum = 0;
+  for (let L = 0; L < nL; L++) {
+    const v0 = vStart[L], nv = vStart[L + 1] - v0, t0 = tStart[L], ntr = tStart[L + 1] - t0;
+    if (nv < 3 || ntr < 1) continue;
+    const K = new Float64Array(ntr * 9), f = new Float64Array(nv), dg = new Float64Array(nv);
+    const g = new Float64Array(9);
+    for (let k = 0; k < ntr; k++) {
+      const t = t0 + k, ia = tri[t * 3], ib = tri[t * 3 + 1], ic = tri[t * 3 + 2];
+      const ax = pos[ia * 3], ay = pos[ia * 3 + 1], az = pos[ia * 3 + 2];
+      const bx = pos[ib * 3], by = pos[ib * 3 + 1], bz = pos[ib * 3 + 2];
+      const cx = pos[ic * 3], cy = pos[ic * 3 + 1], cz = pos[ic * 3 + 2];
+      const ux = bx - ax, uy = by - ay, uz = bz - az, wx = cx - ax, wy = cy - ay, wz = cz - az;
+      let nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+      const A2 = Math.hypot(nx, ny, nz);
+      if (A2 < 1e-12) continue;
+      nx /= A2; ny /= A2; nz /= A2;
+      const ed = [cx - bx, cy - by, cz - bz, ax - cx, ay - cy, az - cz, bx - ax, by - ay, bz - az];
+      for (let i = 0; i < 3; i++) {
+        const ex = ed[i * 3], ey = ed[i * 3 + 1], ez = ed[i * 3 + 2];
+        g[i * 3] = (ny * ez - nz * ey) / A2; g[i * 3 + 1] = (nz * ex - nx * ez) / A2; g[i * 3 + 2] = (nx * ey - ny * ex) / A2;
+      }
+      const A = A2 / 2, e = tetOfTri[t];
+      const qx = q[e * 3], qy = q[e * 3 + 1], qz = q[e * 3 + 2];
+      const vv = [ia - v0, ib - v0, ic - v0];
+      for (let i = 0; i < 3; i++) {
+        f[vv[i]] += A * (g[i * 3] * qx + g[i * 3 + 1] * qy + g[i * 3 + 2] * qz);
+        for (let j = 0; j < 3; j++) {
+          const kij = A * (g[i * 3] * g[j * 3] + g[i * 3 + 1] * g[j * 3 + 1] + g[i * 3 + 2] * g[j * 3 + 2]);
+          K[k * 9 + i * 3 + j] = kij;
+          if (i === j) dg[vv[i]] += kij;
+        }
+      }
+    }
+    const mul = (x, y) => {
+      y.fill(0);
+      for (let k = 0; k < ntr; k++) {
+        const t = t0 + k, a = tri[t * 3] - v0, b = tri[t * 3 + 1] - v0, c = tri[t * 3 + 2] - v0, o = k * 9;
+        const xa = x[a], xb = x[b], xc = x[c];
+        y[a] += K[o] * xa + K[o + 1] * xb + K[o + 2] * xc;
+        y[b] += K[o + 3] * xa + K[o + 4] * xb + K[o + 5] * xc;
+        y[c] += K[o + 6] * xa + K[o + 7] * xb + K[o + 8] * xc;
+      }
+    };
+    const x = P.slice(v0, v0 + nv), r = new Float64Array(nv), z = new Float64Array(nv), d = new Float64Array(nv), Ad = new Float64Array(nv);
+    mul(x, Ad);
+    let fn = 0;
+    for (let i = 0; i < nv; i++) { r[i] = f[i] - Ad[i]; fn += f[i] * f[i]; }
+    fn = Math.sqrt(fn) || 1;
+    let rz = 0;
+    for (let i = 0; i < nv; i++) { z[i] = dg[i] > 0 ? r[i] / dg[i] : 0; d[i] = z[i]; rz += r[i] * z[i]; }
+    let it = 0;
+    for (; it < maxIter; it++) {
+      let rn = 0;
+      for (let i = 0; i < nv; i++) rn += r[i] * r[i];
+      if (Math.sqrt(rn) / fn < tol) break;
+      mul(d, Ad);
+      let dAd = 0;
+      for (let i = 0; i < nv; i++) dAd += d[i] * Ad[i];
+      if (!(dAd > 0)) break;
+      const al = rz / dAd;
+      let rz2 = 0;
+      for (let i = 0; i < nv; i++) { x[i] += al * d[i]; r[i] -= al * Ad[i]; z[i] = dg[i] > 0 ? r[i] / dg[i] : 0; rz2 += r[i] * z[i]; }
+      const be = rz2 / rz;
+      rz = rz2;
+      for (let i = 0; i < nv; i++) d[i] = z[i] + be * d[i];
+    }
+    iterSum += it;
+    P.set(x, v0);
+  }
+  return { meanIterations: nL ? Math.round(iterSum / nL) : 0 };
+}
+
+// Reference: what a flat 3-axis slicer does with the same part. Planar layers, every layer filled
+// with straight lines at +45 and -45 degrees on alternate layers (solid rectilinear infill), no perimeters.
+export function sliceFlat(model, mesh, mask, p, progress = () => {}) {
+  const t0 = Date.now();
+  const em = elementMask(model, mesh, mask);
+  const { nt, nc, T, X } = mesh;
+  progress('Flat layers', 0.3);
+  const G = new Float64Array(nc);
+  for (let i = 0; i < nc; i++) G[i] = X[i * 3 + 2];
+  const Ge = new Float64Array(nt * 4);
+  for (let e = 0; e < nt; e++) for (let k = 0; k < 4; k++) Ge[e * 4 + k] = G[T[e * 4 + k]];
+  const nAch = new Float64Array(nt * 3), gm = new Float64Array(nt).fill(1);
+  for (let e = 0; e < nt; e++) nAch[e * 3 + 2] = 1;
+  const metrics = layerMetrics(mesh, em, nAch, gm, p, 0, 0);
+  const zmin = mesh.lo[2], zmax = mesh.hi[2];
+  const levels = [];
+  for (let k = 0; ; k++) { const c = zmin + p.layer / 2 + k * p.layer; if (c >= zmax) break; levels.push(c); }
+  const Nn = new Float64Array(nc * 3);
+  for (let i = 0; i < nc; i++) Nn[i * 3 + 2] = 1;
+  const layers = extractLayers(mesh, Ge, null, levels, { P: new Float64Array(nc), Nn, gm: new Float64Array(nc).fill(p.layer) });
+  progress('Flat toolpath', 0.7);
+  const r = Math.SQRT1_2, { pos, P, vStart } = layers;
+  let pmin = Infinity;
+  for (let L = 0; L < levels.length; L++) {
+    for (let v = vStart[L]; v < vStart[L + 1]; v++) {
+      const x = pos[v * 3], y = pos[v * 3 + 1];
+      P[v] = L % 2 ? (x - y) * r : (x + y) * r;
+      if (P[v] < pmin) pmin = P[v];
+    }
+  }
+  const paths = beadPaths(layers, p.bead, pmin + p.bead / 2, em.loaded, em.d);
+  metrics.layers = levels.length;
+  metrics.paths = paths.pathLayer.length;
+  metrics.waypoints = paths.pts.length / 3;
+  metrics.pathLengthM = Math.round(paths.length / 10) / 100;
+  [metrics.beadAngleMedian, metrics.beadAngleP90] = paths.beadAngle;
+  metrics.totalMs = Date.now() - t0;
+  const sk = mesh.skinTri, skinG = new Float32Array(sk.length);
+  for (let k = 0; k < sk.length; k++) skinG[k] = G[sk[k]];
+  return { metrics, layers, paths, skinG, G, Ge, nAch, em, delta: 0, mTurn: 0 };
 }
 
 export function layerMetrics(mesh, em, nAch, gm, p, delta, mTurn) {

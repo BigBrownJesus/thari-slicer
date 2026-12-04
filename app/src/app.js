@@ -5,7 +5,7 @@ import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.j
 import { DEFAULTS } from './core.js';
 import { createHandler } from './handler.js';
 
-/* global __WORKER__, __REPO__, __HOSTED__, __HOST_KEY__ */
+/* global __WORKER__, __REPO__, __HOSTED__, __HOST_KEY__, __EXAMPLES_URL__ */
 {
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
@@ -19,11 +19,14 @@ const S = {
   tab: 'prepare', info: null, examples: [], exampleKey: null, mask: null, metrics: null, sliced: false,
   stale: true, busy: false, autoSlice: true, firstSlice: true, layerSel: 0, nLayers: 0,
   showStress: true, showGhost: true, showStl: true, stlCheck: null, sliceMs: null,
+  mode: 'thari', both: null,
 };
+const sets = {};          // slice results: sets.thari, sets.flat (flat 3-axis reference)
 
 // ------------------------------------------------------------ worker
-let worker = null, usingLocal = false;
+let worker = null, usingLocal = false, exBin = null;
 const b64 = document.getElementById('vms-examples').textContent.trim();
+const initMsg = () => (exBin ? { cmd: 'init', bin: exBin } : { cmd: 'init', b64 });
 function localWorker() {
   usingLocal = true;
   const handle = createHandler((m) => setTimeout(() => onMsg(m), 0));
@@ -36,7 +39,7 @@ function startWorker() {
     w.onmessage = (e) => onMsg(e.data);
     w.onerror = (e) => {
       e.preventDefault();
-      if (!S.examples.length && !usingLocal) { worker = localWorker(); worker.postMessage({ cmd: 'init', b64 }); }
+      if (!S.examples.length && !usingLocal) { worker = localWorker(); worker.postMessage(initMsg()); }
     };
     return w;
   } catch (err) {
@@ -92,7 +95,10 @@ function ramp(stops, t) {
 const STRESS_RAMP = [[0, 0x2b3240], [0.35, 0x1f5fc4], [0.7, 0x4fa8ff], [1, 0xeaf5ff]];
 const LAYER_RAMP = [[0, 0x163a8c], [0.5, 0x2f7cf6], [1, 0xa8d5ff]];
 const C_STL = 0xffb347;
-const C_TEN = lin(0xff7a59), C_COM = lin(0x2ec4b6), C_OFF = lin(0x5b616b), C_LOAD = lin(0x4d9bff), C_UNL = lin(0x7a8492);
+const C_TEN = lin(0xff7a59), C_COM = lin(0x2ec4b6), C_OFF = lin(0x5b616b), C_UNL = lin(0x6b7380);
+// bead angle to the load: 0 deg along the load, 45 deg, 90 deg across it
+const ANGLE_RAMP = [[0, 0x2f7cf6], [0.22, 0x4fb0ff], [0.5, 0xf2b33d], [1, 0xff4d4d]];
+const ANGLE_LUT = Array.from({ length: 91 }, (_, a) => ramp(ANGLE_RAMP, a / 90));
 
 const obj = {};          // scene objects by name
 const data = {};         // data from the worker
@@ -305,8 +311,8 @@ function buildPaths(Pth) {
   for (let j = 0; j < nPath; j++) {
     for (let i = Pth.pathStart[j]; i < Pth.pathStart[j + 1] - 1; i++, s++) {
       pos.set(Pth.pts.subarray(i * 3, i * 3 + 6), s * 6);
-      const c1 = Pth.loaded[i] ? C_LOAD : C_UNL, c2 = Pth.loaded[i + 1] ? C_LOAD : C_UNL;
-      col.set(c1, s * 6); col.set(c2, s * 6 + 3);
+      const a = Pth.angle[i + 1], c = a === 255 ? C_UNL : ANGLE_LUT[Math.min(90, a)];
+      col.set(c, s * 6); col.set(c, s * 6 + 3);
     }
   }
   const pa = new THREE.BufferAttribute(pos, 3), ca = new THREE.BufferAttribute(col, 3);
@@ -541,9 +547,15 @@ function renderToggles() {
   if (S.tab === 'prepare') {
     box.innerHTML = `<button data-tg="stress" class="${S.showStress ? 'on' : ''}">Stress</button><button data-tg="plain" class="${S.showStress ? '' : 'on'}">Plain</button>` +
       (data.stl ? `<button data-tg="stl" class="${S.showStl ? 'on' : ''}">STL overlay</button>` : '');
+  } else if (S.sliced && S.tab !== 'mask') {
+    box.innerHTML = `<button data-tg="thari" class="${S.mode === 'thari' ? 'on' : ''}" title="Stress-aligned slice">Thari</button>` +
+      `<button data-tg="flat" class="${S.mode === 'flat' ? 'on' : ''}" title="Flat layers, ±45° lines, as a 3-axis slicer prints it">Flat slicer</button>`;
+    $('#toggles2').innerHTML = `<button data-tg="ghost" class="${S.showGhost ? 'on' : ''}">Part outline</button>`;
+    return;
   } else {
     box.innerHTML = `<button data-tg="ghost" class="${S.showGhost ? 'on' : ''}">Part outline</button>`;
   }
+  $('#toggles2').innerHTML = '';
 }
 
 function renderLegend() {
@@ -555,14 +567,16 @@ function renderLegend() {
     (data.stl && S.showStl ? sw('#ffb347', 'STL overlay') : '');
   else if (S.tab === 'mask') lg.innerHTML = sw('#ff7a59', 'Loaded, tension') + sw('#2ec4b6', 'Loaded, compression') + sw('#5b616b', 'Below threshold');
   else if (S.tab === 'layers') lg.innerHTML = `<span><i class="ramp" style="background:${rampCss(LAYER_RAMP)}"></i>First to last layer</span>` + sw('#ffffff', 'Selected layer');
-  else lg.innerHTML = sw('#4d9bff', 'Loaded zone, stress-aligned') + sw('#7a8492', 'Outside loaded zone') + (S.tab === 'toolpath' ? sw('#ffffff', 'Selected layer') : '');
+  else lg.innerHTML = `<span><i class="ramp" style="background:${rampCss(ANGLE_RAMP)}"></i>Bead angle to load, 0° to 90°</span>` +
+    sw('#6b7380', 'Outside loaded zone') + (S.tab === 'toolpath' ? sw('#ffffff', 'Selected layer') : '');
 }
 
-function cmpBars(a, b) {
+// Thari against the flat reference for one metric; the row on screen is marked
+function cmpBars(title, key) {
+  const a = S.both.thari[key], b = S.both.flat[key];
   const w = (v) => `${Math.min(100, (100 * (v || 0)) / 90)}%`;
-  return `<div class="cmp">
-    <div class="r"><span>Thari layers</span><span class="t"><i style="width:${w(a)};background:#2f7cf6"></i></span><b>${fmt(a)}°</b></div>
-    <div class="r"><span>Flat layers</span><span class="t"><i style="width:${w(b)};background:#6b727d"></i></span><b>${fmt(b)}°</b></div></div>`;
+  const row = (mode, name, v, c) => `<div class="r${S.mode === mode ? ' cur' : ''}"><span>${name}</span><span class="t"><i style="width:${w(v)};background:${c}"></i></span><b>${fmt(v)}°</b></div>`;
+  return `<div class="cmp"><div class="ct">${title}</div>${row('thari', 'Thari', a, '#2f7cf6')}${row('flat', 'Flat slicer', b, '#8a919c')}</div>`;
 }
 
 function renderStats() {
@@ -584,24 +598,38 @@ function renderStats() {
       <div class="big">${fmt(k.flaggedPct)}%<small>of nodes loaded</small></div>` +
       rows([['Loaded nodes in tension', `${fmt(k.flaggedTensionPct)}%`], ['Threshold', `${fmt(k.thresholdMPa, 3)} MPa`],
         ['Reference, 95th percentile', `${fmt(k.referenceMPa, 3)} MPa`], ['Undefined direction', `${fmt(k.lowConfidencePct)}%`]]);
+  } else if (S.tab === 'layers' && m && S.mode === 'flat') {
+    h = `<h3>Flat layers</h3><p class="lead">The same part cut as a 3-axis slicer cuts it: planar layers, nozzle vertical.</p>` +
+      cmpBars('Load to layer, loaded zone, median', 'angleMedian') + cmpBars('Bead to load, loaded zone, median', 'beadAngleMedian') +
+      rows([['Layers', `${fmt(m.layers, 0)} × ${fmt(m.layerMm, 2)} mm`], ['Showing', `${S.layerSel + 1} of ${m.layers}`],
+        ['Skin overhang faults', `${fmt(m.overhangPct)}%`]]) +
+      '<p class="note">Lower angles keep the load along the beads and inside the layers, off the weak joints between them.</p>';
   } else if (S.tab === 'layers' && m) {
     const seam = m.seamLayersPerTurn ? `${Math.abs(m.seamLayersPerTurn)}-start helix` : 'none';
-    h = `<h3>Curved layers</h3><p class="lead">Load to layer in the loaded zone, median. Lower keeps the load inside layers, off the weak joints.</p>` +
-      cmpBars(m.angleMedian, m.flatAngleMedian) +
+    h = `<h3>Curved layers</h3><p class="lead">Lower angles keep the load inside the layers and along the beads, off the weak joints.</p>` +
+      cmpBars('Load to layer, loaded zone, median', 'angleMedian') +
       rows([['Layers', `${fmt(m.layers, 0)} × ${fmt(m.layerMm, 2)} mm`], ['Showing', `${S.layerSel + 1} of ${m.layers}`], ['Seam', seam],
         ['Nozzle tilt, median', `${fmt(m.tiltMedian)}°`], ['Tilt over 60°', `${fmt(m.tiltOver60Pct)}%`],
         ['Skin overhang faults', `${fmt(m.overhangPct)}% <span style="color:var(--ink-3)">(flat ${fmt(m.overhangFlatPct)}%)</span>`],
         ['Layer spacing', `${fmt(m.spacingP5)} to ${fmt(m.spacingP95)} mm`]]) +
       (m.tiltOver60Pct > 20 ? '<p class="note warn">Much of the part needs a steep nozzle. A different build orientation may print better.</p>' : '') +
       (m.flatAngleMedian != null && m.flatAngleMedian < 5 ? '<p class="note">The load already lies in flat layers here, so the layers stay flat. The gain is in bead direction: see Toolpath.</p>' : '');
+  } else if (S.tab === 'toolpath' && m && S.mode === 'flat') {
+    const tmin = m.pathLengthM * 1000 / M.speed / 60;
+    h = `<h3>Toolpath, flat slicer</h3><p class="lead">Every layer filled with straight lines at +45° and −45° on alternate layers, as a 3-axis slicer fills a solid part.</p>` +
+      cmpBars('Bead to load, loaded zone, median', 'beadAngleMedian') +
+      rows([['Bead length', `${fmt(m.pathLengthM)} m`], ['Paths', fmt(m.paths, 0)],
+        ['Print time at speed', `${Math.floor(tmin / 60)} h ${Math.round(tmin % 60)} min`], ['Showing layer', `${S.layerSel + 1} of ${m.layers}`]]) +
+      '<p class="note">Perimeters are left out on both sides of the comparison.</p>';
   } else if (S.tab === 'toolpath' && m) {
     const tmin = m.pathLengthM * 1000 / M.speed / 60;
-    h = `<h3>Toolpath</h3><p class="lead">Inside each layer, beads follow the mask; spacing comes from a second field.</p>
-      <div class="big">${fmt(m.pathLengthM)} m<small>of bead</small></div>` +
-      rows([['Paths', fmt(m.paths, 0)], ['Waypoints', fmt(m.waypoints, 0)], ['Bead in loaded zone', `${fmt(m.loadedPointPct)}%`],
+    h = `<h3>Toolpath</h3><p class="lead">Inside each layer the beads follow the mask, one bead width apart.</p>` +
+      cmpBars('Bead to load, loaded zone, median', 'beadAngleMedian') +
+      rows([['Bead length', `${fmt(m.pathLengthM)} m`], ['Paths', fmt(m.paths, 0)], ['Waypoints', fmt(m.waypoints, 0)], ['Bead in loaded zone', `${fmt(m.loadedPointPct)}%`],
         ['Print time at speed', `${Math.floor(tmin / 60)} h ${Math.round(tmin % 60)} min`], ['Showing layer', `${S.layerSel + 1} of ${m.layers}`]]);
   } else if (S.tab === 'twin' && m) {
-    h = `<h3>Digital twin</h3><p class="lead">5-axis head: B tilts the nozzle, C turns it about the vertical. Bed in Y, gantry in Z, head in X.</p>` +
+    h = `<h3>Digital twin${S.mode === 'flat' ? ', flat slicer' : ''}</h3><p class="lead">5-axis head: B tilts the nozzle, C turns it about the vertical. Bed in Y, gantry in Z, head in X.</p>` +
+      cmpBars('Bead to load, loaded zone, median', 'beadAngleMedian') +
       rows([['Head pivot to tip', `${fmt(M.pivot, 0)} mm`], ['Nozzle tilt, median', `${fmt(m.tiltMedian)}°`], ['Nozzle tilt, 99th percentile', `${fmt(m.tiltP99)}°`], ['Bead length', `${fmt(m.pathLengthM)} m`]]) +
       '<p class="note">Travel moves between beads are not drawn.</p>';
   }
@@ -672,18 +700,35 @@ function onMsg(m) {
   }
   if (m.type === 'sliced') {
     busy(null);
-    S.metrics = m.metrics; S.sliced = true; S.sliceMs = performance.now() - sliceT0;
-    S.nLayers = m.layers.levels.length;
-    buildLayers(m.layers); buildSkinLines(m.skinG, m.layers.levels, m.metrics.seamLayersPerTurn); buildPaths(m.paths);
+    sets.thari = m.thari; sets.flat = m.flat;
+    S.both = { thari: m.thari.metrics, flat: m.flat.metrics };
+    S.sliced = true; S.sliceMs = performance.now() - sliceT0;
     dispose(obj.machineParts); machine.clear(); obj.headC = null;
-    const r = $('#layer-range'); r.max = Math.max(0, S.nLayers - 1);
-    twin.dist = 0; setPlaying(false);
+    setPlaying(false);
+    useSet(S.mode, true);
     setTabsEnabled(); markStale(false);
-    setLayer(S.nLayers - 1);
-    applyVisibility(); renderStatus();
+    renderStatus();
     if (S.firstSlice) { S.firstSlice = false; setTab('layers'); } else setTab(S.tab);
     return;
   }
+}
+
+// show one slice result: Thari or the flat reference. Layer and print progress carry over as fractions.
+function useSet(mode, fresh = false) {
+  const st = sets[mode];
+  if (!st) return;
+  const fracL = S.nLayers > 1 ? S.layerSel / (S.nLayers - 1) : 1;
+  const fracT = data.totalLen ? twin.dist / data.totalLen : 0;
+  S.mode = mode;
+  S.metrics = st.metrics;
+  S.nLayers = st.layers.levels.length;
+  buildLayers(st.layers); buildSkinLines(st.skinG, st.layers.levels, st.metrics.seamLayersPerTurn); buildPaths(st.paths);
+  $('#layer-range').max = Math.max(0, S.nLayers - 1);
+  setLayer(fresh ? S.nLayers - 1 : Math.round(fracL * (S.nLayers - 1)));
+  twin.dist = fresh ? 0 : fracT * data.totalLen;
+  applyVisibility();
+  if (S.tab === 'twin' && obj.headC) applyPose(poseAt(twin.dist));
+  renderToggles(); renderStats(); renderLegend();
 }
 
 function params() { return { ...P }; }
@@ -764,7 +809,13 @@ $('#toggles').addEventListener('click', (e) => {
   if (b.dataset.tg === 'plain') S.showStress = false;
   if (b.dataset.tg === 'ghost') S.showGhost = !S.showGhost;
   if (b.dataset.tg === 'stl') S.showStl = !S.showStl;
+  if ((b.dataset.tg === 'thari' || b.dataset.tg === 'flat') && b.dataset.tg !== S.mode) { useSet(b.dataset.tg); return; }
   colourSkin(); applyVisibility(); renderToggles(); renderLegend();
+});
+$('#toggles2').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.tg === 'ghost') S.showGhost = !S.showGhost;
+  applyVisibility(); renderToggles();
 });
 $$('[data-view]').forEach((b) => b.addEventListener('click', () => frame(b.dataset.view)));
 $('#layer-range').addEventListener('input', (e) => setLayer(+e.target.value));
@@ -787,6 +838,7 @@ document.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') { setLayer(S.layerSel - 1); e.preventDefault(); }
   }
   if (S.tab === 'twin' && e.key === ' ') { $('#play').click(); e.preventDefault(); }
+  if ((e.key === 'f' || e.key === 'F') && S.sliced && ['layers', 'toolpath', 'twin'].includes(S.tab)) useSet(S.mode === 'thari' ? 'flat' : 'thari');
   const n = TABS.indexOf(S.tab);
   if (e.key === '[' && n > 0) setTab(TABS[n - 1]);
   if (e.key === ']' && n < TABS.length - 1) setTab(TABS[n + 1]);
@@ -824,16 +876,16 @@ async function save(name, ext, text) {
 }
 function exportAs(kind) {
   if (!S.sliced && kind !== 'json') { toast('Slice first', true); return; }
-  const name = baseName(), Pth = data.paths;
+  const name = baseName() + (S.mode === 'flat' && kind !== 'json' ? '_flat' : ''), Pth = data.paths;
   if (kind === 'csv') {
-    const out = ['x,y,z,nx,ny,nz,layer,path,loaded'];
+    const out = ['x,y,z,nx,ny,nz,layer,path,loaded,angle_to_load'];
     for (let j = 0; j < Pth.pathLayer.length; j++) for (let i = Pth.pathStart[j]; i < Pth.pathStart[j + 1]; i++) {
-      out.push(`${Pth.pts[i * 3].toFixed(3)},${Pth.pts[i * 3 + 1].toFixed(3)},${Pth.pts[i * 3 + 2].toFixed(3)},${Pth.nrm[i * 3].toFixed(4)},${Pth.nrm[i * 3 + 1].toFixed(4)},${Pth.nrm[i * 3 + 2].toFixed(4)},${Pth.pathLayer[j] + 1},${j + 1},${Pth.loaded[i]}`);
+      out.push(`${Pth.pts[i * 3].toFixed(3)},${Pth.pts[i * 3 + 1].toFixed(3)},${Pth.pts[i * 3 + 2].toFixed(3)},${Pth.nrm[i * 3].toFixed(4)},${Pth.nrm[i * 3 + 1].toFixed(4)},${Pth.nrm[i * 3 + 2].toFixed(4)},${Pth.pathLayer[j] + 1},${j + 1},${Pth.loaded[i]},${Pth.angle[i] === 255 ? '' : Pth.angle[i]}`);
     }
     save(`${name}_toolpath`, 'csv', out.join('\n'));
   } else if (kind === 'gcode') {
     const L = M.pivot, area = Math.PI * (M.fil / 2) ** 2, F = Math.round(M.speed * 60);
-    const out = [`; Thari Slicer 1A, experimental 5-axis head G-code`, `; X Y Z = head pivot (B and C axes intersect there), ${L} mm above the nozzle tip along the nozzle axis`,
+    const out = [`; Thari Slicer 1A, experimental 5-axis head G-code${S.mode === 'flat' ? ', flat reference slice' : ''}`, `; X Y Z = head pivot (B and C axes intersect there), ${L} mm above the nozzle tip along the nozzle axis`,
       `; B = nozzle tilt from vertical, C = azimuth about Z, degrees. Part frame = FEA frame, mm`, `; bead ${P.bead} mm, layer ${P.layer} mm nominal, filament ${M.fil} mm`,
       'G21', 'G90', 'M83', `G1 F${F}`];
     const mv = (i) => {
@@ -861,7 +913,8 @@ function exportAs(kind) {
     }
     save(`${name}_layers`, 'obj', out.join('\n'));
   } else if (kind === 'json') {
-    save(`${name}_report`, 'json', JSON.stringify({ app: 'Thari Slicer 1A', model: S.info, settings: { ...P }, machine: { ...M }, mask: S.mask, metrics: S.metrics }, null, 2));
+    save(`${name}_report`, 'json', JSON.stringify({ app: 'Thari Slicer 1A', model: S.info, settings: { ...P }, machine: { ...M }, mask: S.mask,
+      metrics: S.both ? S.both.thari : null, flatReference: S.both ? S.both.flat : null }, null, 2));
   }
 }
 
@@ -902,7 +955,13 @@ syncInputs();
 renderStats(); renderStatus(); renderToggles(); setTabsEnabled();
 $('#layerbar').hidden = true; $('#playbar').hidden = true;
 worker = startWorker();
-worker.postMessage({ cmd: 'init', b64 });
+if (!b64 && __EXAMPLES_URL__) {
+  // demo page: the examples sit next to the page and are fetched; opened as a lone file, it starts empty
+  busy('Loading examples', 0.05);
+  fetch(__EXAMPLES_URL__).then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.arrayBuffer(); })
+    .then((buf) => { exBin = buf; worker.postMessage(initMsg()); })
+    .catch(() => { busy(null); worker.postMessage({ cmd: 'init', b64: '' }); });
+} else worker.postMessage(initMsg());
 requestAnimationFrame(loop);
-window.__vms = { S, P, M, data, setTab, setLayer, slice, loadExample, poseAt, applyPose, twin };
+window.__vms = { S, P, M, data, sets, setTab, setLayer, slice, loadExample, poseAt, applyPose, twin, useSet, frame, renderer, scene, camera, controls, obj };
 }

@@ -91,6 +91,10 @@ button { cursor: pointer; }
 .cmp .t { height: 8px; background: var(--panel-2); border-radius: 4px; overflow: hidden; }
 .cmp .t i { display: block; height: 100%; border-radius: 4px; }
 .cmp .r b { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.cmp .ct { font-size: 11px; color: var(--ink-3); text-transform: none; letter-spacing: .01em; }
+.cmp .r.cur span:first-child { color: var(--ink); font-weight: 600; }
+.cmp .r.cur span:first-child::before { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 3px; background: var(--acc); margin-right: 6px; vertical-align: 1px; }
+.cmp + .cmp { margin-top: 12px; }
 .card .note { margin: 10px 0 0; color: var(--ink-3); font-size: 12px; }
 .card .warn { color: #ffd166; }
 

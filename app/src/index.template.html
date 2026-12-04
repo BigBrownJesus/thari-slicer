@@ -67,7 +67,7 @@
       <label class="f"><span>Seam for closed sections</span>
         <select id="p-seam"><option value="auto">Auto, vertical axis</option><option value="none">Off</option></select></label>
       <label class="f"><span>Seam angle</span><input type="number" id="p-seamAngle" step="15" min="0" max="359"><em>°</em></label>
-      <p class="hint">The seam lets layers wind as a helix round a tube or hull under twist. Auto keeps it only where the solve finds the layers winding three or more layers per turn.</p>
+      <p class="hint">The seam lets layers wind as a helix round a tube or hull under twist. Auto keeps it where the solve finds the layers winding three or more layers per turn, and skips solid parts whose centre line runs through material.</p>
       <label class="f"><span>Loaded-zone weight</span><input type="number" id="p-wLoad" step="5" min="1" max="200"></label>
     </section>
     <section class="sec">
@@ -89,6 +89,7 @@
         <button data-view="iso">Iso</button><button data-view="front">Front</button><button data-view="top">Top</button><button data-view="fit">Fit</button>
       </div>
       <div class="seg toggles" id="toggles"></div>
+      <div class="seg toggles" id="toggles2"></div>
     </div>
     <div class="ov tr card" id="stats"></div>
     <div class="ov bl legend" id="legend"></div>
@@ -141,14 +142,15 @@
 <dialog id="about">
   <form method="dialog" class="about">
     <header><h2>Thari Slicer 1A</h2><button class="icon-btn" value="close" aria-label="Close">✕</button></header>
-    <p>Thari (தறி) is the Tamil handloom. Thari Slicer treats the printer as a loom: it turns an FEA stress result into stress-aligned, multi-axis toolpaths, so the filament runs along the load instead of across the weak joints between layers.</p>
+    <p>Thari Slicer turns an FEA stress result into stress-aligned, multi-axis toolpaths, so the filament runs along the load instead of across the weak joints between layers.</p>
     <ol>
       <li><b>Mask.</b> At every node, the bead direction is the main tension direction, or compression where that dominates. Nodes above the threshold are flagged as loaded.</li>
       <li><b>Layers.</b> A layer-direction field keeps the load inside each layer, within the overhang and nozzle-tilt limits. A scalar field is solved whose level surfaces are the curved layers. Closed sections under twist get a seam, which lets the layers wind as a multi-start helix.</li>
-      <li><b>Toolpath.</b> A second field sets the bead spacing; inside each layer the beads follow the mask.</li>
+      <li><b>Toolpath.</b> On each layer a second field is solved whose level lines run along the mask; they are the beads, one bead width apart.</li>
+      <li><b>Flat slicer.</b> The same part is also cut the way a 3-axis slicer cuts it, planar layers filled with ±45° lines, and both are measured the same way: the angle between the load and the layers, and between the load and the beads. Switch between them in Layers, Toolpath and Twin, or press F.</li>
       <li><b>Twin.</b> Playback on a 5-axis printer with a tilting (B) and rotating (C) head: bed in Y, gantry in Z, head in X.</li>
     </ol>
-    <p>Method after <a href="https://guoxinfang.github.io/S3_Slicer" target="_blank" rel="noopener">S3-Slicer</a> (Zhang, Fang et al., SIGGRAPH Asia 2022) and <a href="https://guoxinfang.github.io/ReinforcedFDM" target="_blank" rel="noopener">Reinforced FDM</a> (Fang, Zhang et al., SIGGRAPH Asia 2020). The tension-first direction rule and the seam for helical layers are additions in Thari.</p>
+    <p>Method after <a href="https://guoxinfang.github.io/S3_Slicer" target="_blank" rel="noopener">S3-Slicer</a> (Zhang, Fang et al., SIGGRAPH Asia 2022) and <a href="https://guoxinfang.github.io/ReinforcedFDM" target="_blank" rel="noopener">Reinforced FDM</a> (Fang, Zhang et al., SIGGRAPH Asia 2020). The tension-first direction rule, the helical seam and the per-layer bead field are Thari's own.</p>
     <p class="small">Input: ASCII CalculiX .frd with stress output, tetrahedral mesh (C3D4 or C3D10). Not in 1A: running FEA, part orientation search, head collision checks, perimeters. G-code export is experimental: check it against your machine's kinematics before printing.</p>
     <p class="small" id="about-repo"></p>
     <p class="small">Built by Rishi Nanthagopal.</p>

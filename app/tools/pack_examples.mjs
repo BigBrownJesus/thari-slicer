@@ -1,4 +1,4 @@
-// Pack the built-in examples into one gzip binary for inlining in the app.
+// Pack the built-in examples into one gzip binary: inlined in the app, or fetched next to it.
 // usage (from app/): node tools/pack_examples.mjs build/examples.bin.gz
 import { readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
@@ -10,6 +10,12 @@ const sources = [
     desc: 'Hollow rounded cone, 3 mm wall, base fixed, 2 N·m twist at the tip', seam: 'auto' },
   { key: 'cone-side', file: `${E}/cone/cone_side.frd`, mesh: 'cone', label: 'Cone hull, side load',
     desc: 'Same cone, 50 N sideways at the tip, bending about the base', seam: 'auto' },
+  { key: 'bar-axial', file: `${E}/bar/bar_axial.frd`, mesh: 'bar', label: 'Bar, axial pull',
+    desc: '120 × 20 × 20 mm bar on the bed, one end fixed, 600 N along the bar', seam: 'auto' },
+  { key: 'bar-side', file: `${E}/bar/bar_side.frd`, mesh: 'bar', label: 'Bar, side load',
+    desc: 'Same bar, 40 N sideways at the free end', seam: 'auto' },
+  { key: 'bar-twist', file: `${E}/bar/bar_twist.frd`, mesh: 'bar', label: 'Bar, twist',
+    desc: 'Same bar, 8 N·m twist about its length', seam: 'auto' },
   { key: 'bracket', file: `${E}/bracket/bracket_bend.frd`, mesh: 'bracket', label: 'L-bracket, in-plane bend',
     desc: 'Flat L-bracket, one arm fixed, 50 N on the other arm tip', seam: 'auto' },
 ];

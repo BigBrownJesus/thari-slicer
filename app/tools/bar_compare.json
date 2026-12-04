@@ -1,0 +1,3 @@
+{ "width": 800, "height": 560, "frames": 40, "tab": "twin",
+  "examples": ["bar-axial", "bar-side", "bar-twist"],
+  "view": { "target": [62, 0, 24], "dir": [0.32, -1.0, 0.62], "dist": 195 } }
