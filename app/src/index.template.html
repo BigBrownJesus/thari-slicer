@@ -18,12 +18,6 @@
       <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
     </button>
     <div class="brand">
-      <svg class="mark" viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">
-        <path d="M12 3h8v6l-2 4h-4l-2-4z" fill="#2f7cf6"/>
-        <path d="M15 13h2l-1 3z" fill="#9fc8ff"/>
-        <path d="M4 26c4-6 8-8 12-8s8 2 12 8" fill="none" stroke="#2f7cf6" stroke-width="2.2" stroke-linecap="round"/>
-        <path d="M4 30c4-5 8-6.5 12-6.5S24 25 28 30" fill="none" stroke="#6fa8ff" stroke-width="2.2" stroke-linecap="round" opacity=".7"/>
-      </svg>
       <span class="name">Thari Slicer</span><span class="ver">1A</span>
     </div>
     <nav class="tabs" role="tablist" aria-label="Pipeline stage">
@@ -45,30 +39,26 @@
       <h2>Model</h2>
       <label class="open" id="open">
         <input type="file" id="file" accept=".frd,.FRD,.stl,.STL" multiple>
-        <span class="open-main">Open FEA result</span>
-        <span class="open-sub">CalculiX .frd with stress output, plus the part STL if you have it. Or drop them on the view.</span>
+        <span class="open-main">Open .frd / .stl</span>
+        <span class="open-sub">or drop files on the view</span>
       </label>
       <div class="examples" id="examples"></div>
     </section>
     <section class="sec">
-      <h2>Vector mask</h2>
-      <label class="f"><span>Loaded threshold</span><input type="number" id="p-flagFrac" step="0.05" min="0.05" max="1"><em>× ref</em></label>
-      <p class="hint">Share of the 95th-percentile stress above which a node counts as loaded.</p>
-      <label class="f"><span>Tension ratio</span><input type="number" id="p-tensionRatio" step="0.1" min="0" max="5"></label>
-      <p class="hint">Follow compression where σ1 is below this × |σ3|.</p>
+      <h2>Mask</h2>
+      <label class="f" title="Fraction of the 95th-percentile stress above which a node counts as loaded"><span>Loaded threshold</span><input type="number" id="p-flagFrac" step="0.05" min="0.05" max="1"><em>× p95</em></label>
+      <label class="f" title="Follow compression where σ1 is below this × |σ3|"><span>Tension ratio</span><input type="number" id="p-tensionRatio" step="0.1" min="0" max="5"></label>
     </section>
     <section class="sec">
       <h2>Layers</h2>
       <label class="f"><span>Layer height</span><input type="number" id="p-layer" step="0.05" min="0.1" max="1.2"><em>mm</em></label>
-      <label class="f"><span>Load-to-layer tolerance</span><input type="number" id="p-beta" step="1" min="0" max="45"><em>°</em></label>
+      <label class="f" title="Allowed angle between the load and the layer"><span>Layer tolerance</span><input type="number" id="p-beta" step="1" min="0" max="45"><em>°</em></label>
       <label class="f"><span>Overhang limit</span><input type="number" id="p-overhang" step="5" min="0" max="80"><em>°</em></label>
-      <label class="f"><span>Nozzle tilt limit</span><input type="number" id="p-maxTilt" step="5" min="10" max="90"><em>°</em></label>
-      <p class="hint">90° means no limit.</p>
-      <label class="f"><span>Seam for closed sections</span>
-        <select id="p-seam"><option value="auto">Auto, vertical axis</option><option value="none">Off</option></select></label>
+      <label class="f" title="90° = no limit"><span>Nozzle tilt limit</span><input type="number" id="p-maxTilt" step="5" min="10" max="90"><em>°</em></label>
+      <label class="f" title="Lets layers wind as a helix round a tube under twist. Auto keeps it at three or more layers per turn and skips solid parts."><span>Helical seam</span>
+        <select id="p-seam"><option value="auto">Auto</option><option value="none">Off</option></select></label>
       <label class="f"><span>Seam angle</span><input type="number" id="p-seamAngle" step="15" min="0" max="359"><em>°</em></label>
-      <p class="hint">The seam lets layers wind as a helix round a tube or hull under twist. Auto keeps it where the solve finds the layers winding three or more layers per turn, and skips solid parts whose centre line runs through material.</p>
-      <label class="f"><span>Loaded-zone weight</span><input type="number" id="p-wLoad" step="5" min="1" max="200"></label>
+      <label class="f" title="Weight of the loaded zone in the layer-field solve"><span>Loaded-zone weight</span><input type="number" id="p-wLoad" step="5" min="1" max="200"></label>
     </section>
     <section class="sec">
       <h2>Toolpath</h2>
@@ -76,7 +66,7 @@
     </section>
     <section class="sec">
       <h2>Machine</h2>
-      <label class="f"><span>Head pivot to nozzle tip</span><input type="number" id="m-pivot" step="5" min="20" max="200" value="60"><em>mm</em></label>
+      <label class="f"><span>Pivot to nozzle tip</span><input type="number" id="m-pivot" step="5" min="20" max="200" value="60"><em>mm</em></label>
       <label class="f"><span>Print speed</span><input type="number" id="m-speed" step="5" min="1" max="300" value="25"><em>mm/s</em></label>
       <label class="f"><span>Filament diameter</span><input type="number" id="m-fil" step="0.05" min="1" max="3" value="1.75"><em>mm</em></label>
     </section>
@@ -114,19 +104,15 @@
     <div class="ov center" id="busy" hidden>
       <div class="busy-card"><div class="busy-stage" id="busy-stage">Working</div><div class="busy-bar"><i id="busy-fill"></i></div></div>
     </div>
-    <div class="ov drop" id="drop" hidden><div>Drop the .frd, and the STL if you have it</div></div>
+    <div class="ov drop" id="drop" hidden><div>Drop .frd and .stl</div></div>
     <div class="ov welcome" id="welcome" hidden>
-      <h1>Stress-aligned slicing, from your FEA result</h1>
-      <ol>
-        <li><b>Open the FEA result.</b> A CalculiX <code>.frd</code> file with stress output, as PrePoMax or CalculiX writes it. No FEA software is needed here.</li>
-        <li><b>Add the part STL, if you have it.</b> It is overlaid on the FEA mesh to check that both sit in the same position. Slicing uses the mesh inside the <code>.frd</code>.</li>
-        <li><b>Step through the tabs.</b> The part slices as soon as it loads: Mask, Layers, Toolpath, then the 5-axis Twin.</li>
-      </ol>
+      <h1>Open a CalculiX .frd file</h1>
+      <p>Add the part STL to check it lines up with the FEA mesh.</p>
       <label class="primary welcome-open"><input type="file" id="file2" accept=".frd,.FRD,.stl,.STL" multiple>Open files</label>
       <p class="welcome-links" id="welcome-links"></p>
     </div>
     <div class="ov toast" id="toast" hidden></div>
-    <div class="ov nogl" id="nogl" hidden><b>3D view unavailable</b><span>This browser has WebGL turned off, so the part cannot be drawn. The slicer still runs: results show in the card, and Export works.</span></div>
+    <div class="ov nogl" id="nogl" hidden><b>3D view unavailable</b><span>WebGL is off in this browser. Slicing and export still work.</span></div>
   </main>
 
   <footer class="status" id="status"></footer>
@@ -135,25 +121,18 @@
 <div class="menu" id="export-menu" role="menu" hidden>
   <button role="menuitem" data-exp="csv">Toolpath points (.csv)<small>x, y, z, nozzle axis, layer, path, loaded</small></button>
   <button role="menuitem" data-exp="gcode">G-code, 5-axis head (.gcode)<small>X Y Z of head pivot with B C; experimental</small></button>
-  <button role="menuitem" data-exp="obj">Curved layers (.obj)<small>every layer as its own object</small></button>
-  <button role="menuitem" data-exp="json">Slice report (.json)<small>settings and every metric</small></button>
+  <button role="menuitem" data-exp="obj">Curved layers (.obj)<small>one object per layer</small></button>
+  <button role="menuitem" data-exp="json">Slice report (.json)<small>settings and metrics, both slices</small></button>
 </div>
 
 <dialog id="about">
   <form method="dialog" class="about">
     <header><h2>Thari Slicer 1A</h2><button class="icon-btn" value="close" aria-label="Close">✕</button></header>
-    <p>Thari Slicer turns an FEA stress result into stress-aligned, multi-axis toolpaths, so the filament runs along the load instead of across the weak joints between layers.</p>
-    <ol>
-      <li><b>Mask.</b> At every node, the bead direction is the main tension direction, or compression where that dominates. Nodes above the threshold are flagged as loaded.</li>
-      <li><b>Layers.</b> A layer-direction field keeps the load inside each layer, within the overhang and nozzle-tilt limits. A scalar field is solved whose level surfaces are the curved layers. Closed sections under twist get a seam, which lets the layers wind as a multi-start helix.</li>
-      <li><b>Toolpath.</b> On each layer a second field is solved whose level lines run along the mask; they are the beads, one bead width apart.</li>
-      <li><b>Flat slicer.</b> The same part is also cut the way a 3-axis slicer cuts it, planar layers filled with ±45° lines, and both are measured the same way: the angle between the load and the layers, and between the load and the beads. Switch between them in Layers, Toolpath and Twin, or press F.</li>
-      <li><b>Twin.</b> Playback on a 5-axis printer with a tilting (B) and rotating (C) head: bed in Y, gantry in Z, head in X.</li>
-    </ol>
-    <p>Method after <a href="https://guoxinfang.github.io/S3_Slicer" target="_blank" rel="noopener">S3-Slicer</a> (Zhang, Fang et al., SIGGRAPH Asia 2022) and <a href="https://guoxinfang.github.io/ReinforcedFDM" target="_blank" rel="noopener">Reinforced FDM</a> (Fang, Zhang et al., SIGGRAPH Asia 2020). The tension-first direction rule, the helical seam and the per-layer bead field are Thari's own.</p>
-    <p class="small">Input: ASCII CalculiX .frd with stress output, tetrahedral mesh (C3D4 or C3D10). Not in 1A: running FEA, part orientation search, head collision checks, perimeters. G-code export is experimental: check it against your machine's kinematics before printing.</p>
+    <p>Stress-aligned multi-axis slicing from CalculiX results. Layers and beads follow the load from the FEA; the same part is also cut flat for comparison.</p>
+    <p class="small">Input: ASCII .frd with stress output, C3D4 or C3D10 elements. Not in 1A: perimeters, travel moves, part orientation, head collision checks. G-code export is experimental; check it against the machine before printing.</p>
+    <p class="small">F switches between Thari and flat. Space plays the twin.</p>
     <p class="small" id="about-repo"></p>
-    <p class="small">Built by Rishi Nanthagopal.</p>
+    <p class="small">Rishi Nanthagopal</p>
   </form>
 </dialog>
 

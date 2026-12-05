@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""VMS-1A stage 1: FEA results to vector mask.
+"""Thari Slicer 1A, Python reference: FEA results to vector mask.
 
 Input, one or more files, each one load case:
   .frd  CalculiX results. PrePoMax runs CalculiX, so its .frd (in the PrePoMax
@@ -35,7 +35,7 @@ The mask is in the FEA model's coordinate frame. The STL handed to the slicer
 must share that frame and units.
 
 Usage:
-    python vms_fea_to_mask.py cone_twist.frd cone_side.frd --out masks
+    python thari_mask.py cone_twist.frd cone_side.frd --out masks
 """
 import argparse
 import csv

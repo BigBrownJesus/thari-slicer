@@ -16,8 +16,8 @@ metrics = json.load(open(MET))
 FONT = "/usr/share/fonts/opentype/inter/Inter-{}.otf"
 f = lambda w, z: ImageFont.truetype(FONT.format(w), z * S)
 f_title, f_head, f_row, f_small, f_num = f("SemiBold", 22), f("Medium", 15), f("SemiBold", 16), f("Regular", 13), f("Regular", 14)
-INK, INK2, INK3, BG, ACC = (236, 238, 241), (172, 178, 187), (126, 133, 143), (20, 21, 24), (47, 124, 246)
-ANGLE = [(0, (47, 124, 246)), (0.22, (79, 176, 255)), (0.5, (242, 179, 61)), (1, (255, 77, 77))]
+INK, INK2, INK3, BG, ACC = (236, 238, 241), (172, 178, 187), (126, 133, 143), (17, 18, 20), (74, 144, 255)
+ANGLE = [(0, (74, 144, 255)), (0.22, (108, 192, 255)), (0.5, (242, 179, 61)), (1, (255, 77, 77))]
 FEAR = [(0, (31, 63, 191)), (0.25, (31, 159, 224)), (0.5, (60, 196, 106)), (0.75, (242, 210, 48)), (1, (232, 56, 44))]
 
 
@@ -37,7 +37,7 @@ def panel_bg(w, h):
     d = ImageDraw.Draw(im)
     for y in range(h):
         t = y / (h - 1)
-        d.line([(0, y), (w, y)], fill=tuple(round(a + (b - a) * t) for a, b in zip((38, 41, 47), (24, 25, 29))))
+        d.line([(0, y), (w, y)], fill=tuple(round(a + (b - a) * t) for a, b in zip((32, 34, 39), (20, 21, 24))))
     return im
 
 
@@ -53,8 +53,8 @@ def figure(path, title, cols, rows, pw, ph, legends, foot):
         x = m + lab + c * (pw * S + g)
         t = d.textlength(name, font=f_head)
         if thari is not None:
-            d.rounded_rectangle([x, top + 2 * S, x + t + 16 * S, top + 26 * S], radius=6 * S, fill=ACC if thari else (78, 84, 94))
-            d.text((x + 8 * S, top + 5 * S), name, font=f_head, fill=(255, 255, 255))
+            d.rounded_rectangle([x, top + 2 * S, x + t + 16 * S, top + 26 * S], radius=6 * S, fill=ACC if thari else (66, 71, 80))
+            d.text((x + 8 * S, top + 5 * S), name, font=f_head, fill=(7, 17, 31) if thari else (255, 255, 255))
         else:
             d.text((x, top + 5 * S), name, font=f_head, fill=INK2)
     for r, row in enumerate(rows):

@@ -93,11 +93,11 @@ function ramp(stops, t) {
   return lin(stops[stops.length - 1][1]);
 }
 const STRESS_RAMP = [[0, 0x2b3240], [0.35, 0x1f5fc4], [0.7, 0x4fa8ff], [1, 0xeaf5ff]];
-const LAYER_RAMP = [[0, 0x163a8c], [0.5, 0x2f7cf6], [1, 0xa8d5ff]];
+const LAYER_RAMP = [[0, 0x1d4aa8], [0.5, 0x4a90ff], [1, 0xb5dbff]];
 const C_STL = 0xffb347;
 const C_TEN = lin(0xff7a59), C_COM = lin(0x2ec4b6), C_OFF = lin(0x5b616b), C_UNL = lin(0x6b7380);
 // bead angle to the load: 0 deg along the load, 45 deg, 90 deg across it
-const ANGLE_RAMP = [[0, 0x2f7cf6], [0.22, 0x4fb0ff], [0.5, 0xf2b33d], [1, 0xff4d4d]];
+const ANGLE_RAMP = [[0, 0x4a90ff], [0.22, 0x6cc0ff], [0.5, 0xf2b33d], [1, 0xff4d4d]];
 const ANGLE_LUT = Array.from({ length: 91 }, (_, a) => ramp(ANGLE_RAMP, a / 90));
 
 const obj = {};          // scene objects by name
@@ -125,7 +125,7 @@ function buildPlate(info) {
   grid.material.transparent = true; grid.material.opacity = 0.9;
   g.add(grid);
   const edge = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(W, W)),
-    new THREE.LineBasicMaterial({ color: 0x2f7cf6, transparent: true, opacity: 0.5 }));
+    new THREE.LineBasicMaterial({ color: 0x4a90ff, transparent: true, opacity: 0.5 }));
   edge.position.set(cx, cy, lo[2] - 0.01);
   g.add(edge);
   obj.plate = g;
@@ -208,8 +208,8 @@ async function loadStl(file) {
     data.stl = { pos, name: file.name };
     S.showStl = true;
     buildStl(); stlCheck(); applyVisibility(); renderToggles(); renderStats(); renderLegend();
-    if (!S.info) toast('STL loaded. Now open the .frd: the STL has no stress data.');
-    else if (S.stlCheck && !S.stlCheck.ok) toast('The STL does not line up with the FEA mesh: see the Prepare card', true);
+    if (!S.info) toast('STL loaded. Open the .frd next.');
+    else if (S.stlCheck && !S.stlCheck.ok) toast('STL does not line up with the FEA mesh', true);
   } catch (err) { toast(`${file.name}: ${err.message}`, true); }
 }
 
@@ -254,7 +254,7 @@ function buildLayers(L) {
   h.setAttribute('position', posAttr);
   h.setAttribute('normal', g.getAttribute('normal'));
   h.setIndex(new THREE.BufferAttribute(L.tri, 1));
-  obj.layerHi = new THREE.Mesh(h, new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x2f7cf6, emissiveIntensity: 0.45, side: THREE.DoubleSide, roughness: 0.4 }));
+  obj.layerHi = new THREE.Mesh(h, new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x4a90ff, emissiveIntensity: 0.45, side: THREE.DoubleSide, roughness: 0.4 }));
   bed.add(obj.layers, obj.layerHi);
 }
 
@@ -388,8 +388,8 @@ function buildMachine() {
   const L = M.pivot;
   const H = (S.info.hi[2] - z0) + L + 95;
   const frame = new THREE.MeshStandardMaterial({ color: 0x3a3e46, roughness: 0.45, metalness: 0.6 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x23262b, roughness: 0.7, metalness: 0.3 });
-  const blue = new THREE.MeshStandardMaterial({ color: 0x2f7cf6, roughness: 0.35, metalness: 0.35 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x1d1f23, roughness: 0.7, metalness: 0.3 });
+  const blue = new THREE.MeshStandardMaterial({ color: 0x4a90ff, roughness: 0.35, metalness: 0.35 });
   const alu = new THREE.MeshStandardMaterial({ color: 0xaeb6c1, roughness: 0.35, metalness: 0.8 });
   const brass = new THREE.MeshStandardMaterial({ color: 0xd2a45a, roughness: 0.3, metalness: 0.9 });
   const box = (w, d, h, m) => new THREE.Mesh(new THREE.BoxGeometry(w, d, h), m);
@@ -549,7 +549,7 @@ function renderToggles() {
       (data.stl ? `<button data-tg="stl" class="${S.showStl ? 'on' : ''}">STL overlay</button>` : '');
   } else if (S.sliced && S.tab !== 'mask') {
     box.innerHTML = `<button data-tg="thari" class="${S.mode === 'thari' ? 'on' : ''}" title="Stress-aligned slice">Thari</button>` +
-      `<button data-tg="flat" class="${S.mode === 'flat' ? 'on' : ''}" title="Flat layers, ±45° lines, as a 3-axis slicer prints it">Flat slicer</button>`;
+      `<button data-tg="flat" class="${S.mode === 'flat' ? 'on' : ''}" title="Flat layers, ±45° lines, as a 3-axis slicer prints it (F)">Flat</button>`;
     $('#toggles2').innerHTML = `<button data-tg="ghost" class="${S.showGhost ? 'on' : ''}">Part outline</button>`;
     return;
   } else {
@@ -572,66 +572,55 @@ function renderLegend() {
 }
 
 // Thari against the flat reference for one metric; the row on screen is marked
-function cmpBars(title, key) {
+function cmpBars(title, key, tip) {
   const a = S.both.thari[key], b = S.both.flat[key];
   const w = (v) => `${Math.min(100, (100 * (v || 0)) / 90)}%`;
   const row = (mode, name, v, c) => `<div class="r${S.mode === mode ? ' cur' : ''}"><span>${name}</span><span class="t"><i style="width:${w(v)};background:${c}"></i></span><b>${fmt(v)}°</b></div>`;
-  return `<div class="cmp"><div class="ct">${title}</div>${row('thari', 'Thari', a, '#2f7cf6')}${row('flat', 'Flat slicer', b, '#8a919c')}</div>`;
+  return `<div class="cmp"><div class="ct" title="${tip}">${title}</div>${row('thari', 'Thari', a, '#4a90ff')}${row('flat', 'Flat', b, '#8a919c')}</div>`;
 }
+const LOAD_LAYER = ['Load to layer', 'angleMedian', 'Median angle between the load and the layer, loaded zone. Lower keeps the load off the joints between layers.'];
+const BEAD_LOAD = ['Bead to load', 'beadAngleMedian', 'Median angle between the bead and the load, loaded zone, weighted by bead length.'];
 
 function renderStats() {
   const el = $('#stats');
   const i = S.info, m = S.metrics, k = S.mask;
-  if (!i) { el.innerHTML = '<h3>No model</h3><p class="lead">Open a CalculiX .frd results file to start.</p>' + (data.stl ? `<p class="note">STL ready: ${esc(data.stl.name)}</p>` : ''); return; }
+  if (!i) { el.innerHTML = '<h3>No model</h3>' + (data.stl ? `<p class="note">STL loaded: ${esc(data.stl.name)}</p>` : ''); return; }
   const rows = (pairs) => `<dl class="rows">${pairs.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>`;
+  const range = (a, b) => (fmt(a) === fmt(b) ? `${fmt(a)} mm` : `${fmt(a)} to ${fmt(b)} mm`);
+  const time = () => { const t = m.pathLengthM * 1000 / M.speed / 60; return `${Math.floor(t / 60)} h ${Math.round(t % 60)} min`; };
   let h = '';
   if (S.tab === 'prepare') {
-    h = `<h3>${esc(i.label)}</h3><p class="lead">FEA result loaded. Every node carries its full stress tensor.</p>` +
-      rows([['Nodes', fmt(i.nodes, 0)], ['Tetrahedra', fmt(i.tets, 0)], ['Size, mm', `${fmt(i.size[0], 0)} × ${fmt(i.size[1], 0)} × ${fmt(i.size[2], 0)}`],
-        ['Peak principal stress', `${fmt(k.maxMPa, 2)} MPa`], ['Stress blocks in file', fmt(i.stressBlocks, 0)]]) +
-      (i.skipped ? `<p class="note warn">${fmt(i.skipped, 0)} non-tetrahedral elements skipped.</p>` : '') +
+    h = `<h3>${esc(i.label)}</h3>` +
+      rows([['Nodes', fmt(i.nodes, 0)], ['Elements', fmt(i.tets, 0)], ['Size', `${fmt(i.size[0], 0)} × ${fmt(i.size[1], 0)} × ${fmt(i.size[2], 0)} mm`],
+        ['Peak principal stress', `${fmt(k.maxMPa, 2)} MPa`], ['Stress steps', fmt(i.stressBlocks, 0)]]) +
+      (i.skipped ? `<p class="note warn">${fmt(i.skipped, 0)} non-tetrahedral elements skipped</p>` : '') +
       (S.stlCheck ? (S.stlCheck.ok
-        ? `<p class="note">STL ${esc(S.stlCheck.name)} lines up with the FEA mesh: centres ${fmt(S.stlCheck.offset, 2)} mm apart, sizes within ${fmt(S.stlCheck.sizeDiff, 2)} mm.</p>`
-        : `<p class="note warn">STL ${esc(S.stlCheck.name)} does not line up with the FEA mesh: centres ${fmt(S.stlCheck.offset, 1)} mm apart, sizes differ by up to ${fmt(S.stlCheck.sizeDiff, 1)} mm. Run the FEA on the part in the same position and units as the STL.</p>`) : '');
+        ? `<p class="note">STL aligned, offset ${fmt(S.stlCheck.offset, 2)} mm</p>`
+        : `<p class="note warn">STL offset ${fmt(S.stlCheck.offset, 1)} mm, size difference ${fmt(S.stlCheck.sizeDiff, 1)} mm. Check position and units.</p>`) : '');
   } else if (S.tab === 'mask') {
-    h = `<h3>Vector mask</h3><p class="lead">Each node gets the direction its beads should run: main tension, or compression where it dominates.</p>
-      <div class="big">${fmt(k.flaggedPct)}%<small>of nodes loaded</small></div>` +
-      rows([['Loaded nodes in tension', `${fmt(k.flaggedTensionPct)}%`], ['Threshold', `${fmt(k.thresholdMPa, 3)} MPa`],
-        ['Reference, 95th percentile', `${fmt(k.referenceMPa, 3)} MPa`], ['Undefined direction', `${fmt(k.lowConfidencePct)}%`]]);
+    h = `<h3>Mask</h3><div class="big">${fmt(k.flaggedPct)}%<small>nodes loaded</small></div>` +
+      rows([['In tension', `${fmt(k.flaggedTensionPct)}%`], ['Threshold', `${fmt(k.thresholdMPa, 3)} MPa`],
+        ['Reference, p95', `${fmt(k.referenceMPa, 3)} MPa`], ['No clear direction', `${fmt(k.lowConfidencePct)}%`]]);
   } else if (S.tab === 'layers' && m && S.mode === 'flat') {
-    h = `<h3>Flat layers</h3><p class="lead">The same part cut as a 3-axis slicer cuts it: planar layers, nozzle vertical.</p>` +
-      cmpBars('Load to layer, loaded zone, median', 'angleMedian') + cmpBars('Bead to load, loaded zone, median', 'beadAngleMedian') +
-      rows([['Layers', `${fmt(m.layers, 0)} × ${fmt(m.layerMm, 2)} mm`], ['Showing', `${S.layerSel + 1} of ${m.layers}`],
-        ['Skin overhang faults', `${fmt(m.overhangPct)}%`]]) +
-      '<p class="note">Lower angles keep the load along the beads and inside the layers, off the weak joints between them.</p>';
+    h = `<h3>Layers, flat</h3>` + cmpBars(...LOAD_LAYER) + cmpBars(...BEAD_LOAD) +
+      rows([['Layers', `${fmt(m.layers, 0)} × ${fmt(m.layerMm, 2)} mm`], ['Overhang', `${fmt(m.overhangPct)}%`]]);
   } else if (S.tab === 'layers' && m) {
     const seam = m.seamLayersPerTurn ? `${Math.abs(m.seamLayersPerTurn)}-start helix` : 'none';
-    h = `<h3>Curved layers</h3><p class="lead">Lower angles keep the load inside the layers and along the beads, off the weak joints.</p>` +
-      cmpBars('Load to layer, loaded zone, median', 'angleMedian') +
-      rows([['Layers', `${fmt(m.layers, 0)} × ${fmt(m.layerMm, 2)} mm`], ['Showing', `${S.layerSel + 1} of ${m.layers}`], ['Seam', seam],
-        ['Nozzle tilt, median', `${fmt(m.tiltMedian)}°`], ['Tilt over 60°', `${fmt(m.tiltOver60Pct)}%`],
-        ['Skin overhang faults', `${fmt(m.overhangPct)}% <span style="color:var(--ink-3)">(flat ${fmt(m.overhangFlatPct)}%)</span>`],
-        ['Layer spacing', `${fmt(m.spacingP5)} to ${fmt(m.spacingP95)} mm`]]) +
-      (m.tiltOver60Pct > 20 ? '<p class="note warn">Much of the part needs a steep nozzle. A different build orientation may print better.</p>' : '') +
-      (m.flatAngleMedian != null && m.flatAngleMedian < 5 ? '<p class="note">The load already lies in flat layers here, so the layers stay flat. The gain is in bead direction: see Toolpath.</p>' : '');
+    h = `<h3>Layers</h3>` + cmpBars(...LOAD_LAYER) +
+      rows([['Layers', `${fmt(m.layers, 0)} × ${fmt(m.layerMm, 2)} mm`], ['Thickness', range(m.spacingP5, m.spacingP95)], ['Seam', seam],
+        ['Tilt, median', `${fmt(m.tiltMedian)}°`], ['Tilt over 60°', `${fmt(m.tiltOver60Pct)}%`],
+        ['Overhang', `${fmt(m.overhangPct)}% <span style="color:var(--ink-3)">flat ${fmt(m.overhangFlatPct)}%</span>`]]) +
+      (m.tiltOver60Pct > 20 ? `<p class="note warn">${fmt(m.tiltOver60Pct)}% needs over 60° tilt. Try another build orientation.</p>` : '');
   } else if (S.tab === 'toolpath' && m && S.mode === 'flat') {
-    const tmin = m.pathLengthM * 1000 / M.speed / 60;
-    h = `<h3>Toolpath, flat slicer</h3><p class="lead">Every layer filled with straight lines at +45° and −45° on alternate layers, as a 3-axis slicer fills a solid part.</p>` +
-      cmpBars('Bead to load, loaded zone, median', 'beadAngleMedian') +
-      rows([['Bead length', `${fmt(m.pathLengthM)} m`], ['Paths', fmt(m.paths, 0)],
-        ['Print time at speed', `${Math.floor(tmin / 60)} h ${Math.round(tmin % 60)} min`], ['Showing layer', `${S.layerSel + 1} of ${m.layers}`]]) +
-      '<p class="note">Perimeters are left out on both sides of the comparison.</p>';
+    h = `<h3>Toolpath, flat</h3>` + cmpBars(...BEAD_LOAD) +
+      rows([['Bead length', `${fmt(m.pathLengthM)} m`], ['Paths', fmt(m.paths, 0)], ['Print time', time()]]);
   } else if (S.tab === 'toolpath' && m) {
-    const tmin = m.pathLengthM * 1000 / M.speed / 60;
-    h = `<h3>Toolpath</h3><p class="lead">Inside each layer the beads follow the mask, one bead width apart.</p>` +
-      cmpBars('Bead to load, loaded zone, median', 'beadAngleMedian') +
-      rows([['Bead length', `${fmt(m.pathLengthM)} m`], ['Paths', fmt(m.paths, 0)], ['Waypoints', fmt(m.waypoints, 0)], ['Bead in loaded zone', `${fmt(m.loadedPointPct)}%`],
-        ['Print time at speed', `${Math.floor(tmin / 60)} h ${Math.round(tmin % 60)} min`], ['Showing layer', `${S.layerSel + 1} of ${m.layers}`]]);
+    h = `<h3>Toolpath</h3>` + cmpBars(...BEAD_LOAD) +
+      rows([['Bead length', `${fmt(m.pathLengthM)} m`], ['Paths', fmt(m.paths, 0)], ['Waypoints', fmt(m.waypoints, 0)],
+        ['In loaded zone', `${fmt(m.loadedPointPct)}%`], ['Print time', time()]]);
   } else if (S.tab === 'twin' && m) {
-    h = `<h3>Digital twin${S.mode === 'flat' ? ', flat slicer' : ''}</h3><p class="lead">5-axis head: B tilts the nozzle, C turns it about the vertical. Bed in Y, gantry in Z, head in X.</p>` +
-      cmpBars('Bead to load, loaded zone, median', 'beadAngleMedian') +
-      rows([['Head pivot to tip', `${fmt(M.pivot, 0)} mm`], ['Nozzle tilt, median', `${fmt(m.tiltMedian)}°`], ['Nozzle tilt, 99th percentile', `${fmt(m.tiltP99)}°`], ['Bead length', `${fmt(m.pathLengthM)} m`]]) +
-      '<p class="note">Travel moves between beads are not drawn.</p>';
+    h = `<h3>Twin${S.mode === 'flat' ? ', flat' : ''}</h3>` + cmpBars(...BEAD_LOAD) +
+      rows([['Pivot to tip', `${fmt(M.pivot, 0)} mm`], ['Tilt, median', `${fmt(m.tiltMedian)}°`], ['Tilt, p99', `${fmt(m.tiltP99)}°`], ['Bead length', `${fmt(m.pathLengthM)} m`]]);
   }
   el.innerHTML = h;
 }
@@ -640,7 +629,7 @@ function renderStatus() {
   const i = S.info;
   $('#status').innerHTML = i ? `<span><b>${esc(i.label)}</b></span><span>${fmt(i.nodes, 0)} nodes</span><span>${fmt(i.tets, 0)} tets</span>` +
     (S.sliceMs != null ? `<span>Sliced in ${fmt(S.sliceMs / 1000, 1)} s</span>` : '') +
-    `<span class="sp">Method after S3-Slicer and Reinforced FDM</span>` : '<span>No model loaded</span>';
+    '' : '<span>No model loaded</span>';
 }
 
 function setTabsEnabled() {
@@ -684,7 +673,7 @@ function onMsg(m) {
     $('#welcome').hidden = true;
     buildPlate(m.info); buildSkin(m.skin); buildGlyphs(m.glyphs);
     stlCheck();
-    if (S.stlCheck && !S.stlCheck.ok) toast('The STL does not line up with the FEA mesh: see the Prepare card', true);
+    if (S.stlCheck && !S.stlCheck.ok) toast('STL does not line up with the FEA mesh', true);
     $$('.ex').forEach((b) => b.classList.toggle('on', b.dataset.ex === m.example));
     S.exampleKey = m.example || null;
     setTabsEnabled(); markStale(true);
@@ -742,13 +731,13 @@ function loadExample(key) {
 function loadFiles(list) {
   const files = Array.from(list || []);
   const frd = files.find((f) => /\.frd$/i.test(f.name)), stl = files.find((f) => /\.stl$/i.test(f.name));
-  if (!frd && !stl) { if (files.length) toast('Open a CalculiX .frd results file, and optionally the part STL', true); return; }
+  if (!frd && !stl) { if (files.length) toast('Open a .frd file, with an optional .stl', true); return; }
   if (stl) loadStl(stl);
   if (frd) loadFile(frd);
 }
 function loadFile(file) {
   if (!file) return;
-  if (!/\.frd$/i.test(file.name)) { toast('Thari reads CalculiX .frd results files', true); return; }
+  if (!/\.frd$/i.test(file.name)) { toast('Only CalculiX .frd files can be sliced', true); return; }
   S.autoSlice = true;
   busy('Reading file', 0.01);
   worker.postMessage({ cmd: 'loadFile', file, params: params() });
@@ -948,8 +937,8 @@ function loop(now) {
 // ------------------------------------------------------------ start
 if (__REPO__) {
   const href = esc(__REPO__);
-  $('#welcome-links').innerHTML = `Example results, source and method: <a href="${href}" target="_blank" rel="noopener">${href.replace(/^https?:\/\//, '')}</a>`;
-  $('#about-repo').innerHTML = `Source, examples and test data: <a href="${href}" target="_blank" rel="noopener">${href.replace(/^https?:\/\//, '')}</a>`;
+  $('#welcome-links').innerHTML = `Examples and source: <a href="${href}" target="_blank" rel="noopener">${href.replace(/^https?:\/\//, '')}</a>`;
+  $('#about-repo').innerHTML = `<a href="${href}" target="_blank" rel="noopener">${href.replace(/^https?:\/\//, '')}</a>`;
 }
 syncInputs();
 renderStats(); renderStatus(); renderToggles(); setTabsEnabled();

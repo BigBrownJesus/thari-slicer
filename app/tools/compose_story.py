@@ -19,8 +19,8 @@ FPS = 8
 metrics = json.load(open(os.path.join(FR, "metrics.json")))
 FONT = "/usr/share/fonts/opentype/inter/Inter-{}.otf"
 INK, INK2, INK3 = (236, 238, 241), (172, 178, 187), (126, 133, 143)
-BG, PANEL_TOP, PANEL_BOT, ACC, GREYTAG = (20, 21, 24), (38, 41, 47), (24, 25, 29), (47, 124, 246), (78, 84, 94)
-ANGLE = [(0, (47, 124, 246)), (0.22, (79, 176, 255)), (0.5, (242, 179, 61)), (1, (255, 77, 77))]
+BG, PANEL_TOP, PANEL_BOT, ACC, GREYTAG = (17, 18, 20), (32, 34, 39), (20, 21, 24), (74, 144, 255), (66, 71, 80)
+ANGLE = [(0, (74, 144, 255)), (0.22, (108, 192, 255)), (0.5, (242, 179, 61)), (1, (255, 77, 77))]
 FEAR = [(0, (31, 63, 191)), (0.25, (31, 159, 224)), (0.5, (60, 196, 106)), (0.75, (242, 210, 48)), (1, (232, 56, 44))]
 
 
@@ -97,7 +97,7 @@ class Card:
             im.paste(fr, (x, y), fr)
             t = d.textlength(name, font=self.f_tag)
             d.rounded_rectangle([x + 10 * s, y + 10 * s, x + 22 * s + t, y + 34 * s], radius=6 * s, fill=ACC if mode == "thari" else GREYTAG)
-            d.text((x + 16 * s, y + 13 * s), name, font=self.f_tag, fill=(255, 255, 255))
+            d.text((x + 16 * s, y + 13 * s), name, font=self.f_tag, fill=(7, 17, 31) if mode == "thari" else (255, 255, 255))
             d.text((x + 30 * s + t, y + 14 * s), sub, font=self.f_small, fill=INK3)
             if metric:
                 txt = metric[i]

@@ -9,7 +9,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'python'))
-from vms_layers import preview, run  # noqa: E402
+from thari_layers import preview, run  # noqa: E402
 
 cone = os.path.join(HERE, "cone")
 out = os.path.join(cone, "layers")

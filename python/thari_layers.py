@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""VMS-1A stage 2a: vector mask to curved layers.
+"""Thari Slicer 1A, Python reference: vector mask to curved layers.
 
 Inputs
   --mesh  the FEA results file (.frd); its tetrahedra (C3D4, or the corner
@@ -35,7 +35,7 @@ Outputs, in --out
   <case>_layers.png   layer lines on the part skin
 
 Usage
-  python vms_layers.py --mesh cone_twist.frd --mask masks/cone_twist_mask.npz --seam auto
+  python thari_layers.py --mesh cone_twist.frd --mask masks/cone_twist_mask.npz --seam auto
 """
 import argparse
 import json
@@ -47,7 +47,7 @@ import numpy as np
 import scipy.sparse as sp
 import scipy.sparse.linalg as spla
 
-from vms_fea_to_mask import load_mask
+from thari_mask import load_mask
 
 TET_TYPES = {3: "C3D4", 6: "C3D10"}
 FLOAT = re.compile(r"[-+]?\d+\.\d*(?:[Ee][-+]?\d+)?")
@@ -82,7 +82,7 @@ def read_frd_mesh(path):
     full = [e[1][:npe[e[0]]] for e in elems if e[0] in TET_TYPES]
     skipped = len(elems) - len(full)
     if not full:
-        raise ValueError(f"{path}: no tetrahedral elements (C3D4 / C3D10); VMS-1A slices tet meshes only")
+        raise ValueError(f"{path}: no tetrahedral elements (C3D4 / C3D10); Thari Slicer 1A slices tet meshes only")
     tets = np.array([f[:4] for f in full])
     ids = np.unique(tets)
     idx = {nid: i for i, nid in enumerate(ids)}
