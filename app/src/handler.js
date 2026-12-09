@@ -98,11 +98,11 @@ return async (d) => {
         for (let i = 0; i < P.ptLoaded.length; i++) nl += P.ptLoaded[i];
         res.metrics.loadedPointPct = Math.round((1000 * nl) / Math.max(P.ptLoaded.length, 1)) / 10;
         transfer.push(L.pos.buffer, L.tri.buffer, L.tStart.buffer, L.vStart.buffer, L.levels.buffer, P.pts.buffer, P.nrm.buffer,
-          P.thick.buffer, P.ptLoaded.buffer, P.ptAngle.buffer, P.pathStart.buffer, P.pathLayer.buffer, res.skinG.buffer);
+          P.thick.buffer, P.width.buffer, P.pathKind.buffer, P.ptLoaded.buffer, P.ptAngle.buffer, P.pathStart.buffer, P.pathLayer.buffer, res.skinG.buffer);
         return {
           metrics: res.metrics,
           layers: { pos: L.pos, tri: L.tri, tStart: L.tStart, vStart: L.vStart, levels: L.levels },
-          paths: { pts: P.pts, nrm: P.nrm, thick: P.thick, loaded: P.ptLoaded, angle: P.ptAngle, pathStart: P.pathStart, pathLayer: P.pathLayer, length: P.length },
+          paths: { pts: P.pts, nrm: P.nrm, thick: P.thick, width: P.width, kind: P.pathKind, loaded: P.ptLoaded, angle: P.ptAngle, pathStart: P.pathStart, pathLayer: P.pathLayer, length: P.length },
           skinG: res.skinG,
         };
       };

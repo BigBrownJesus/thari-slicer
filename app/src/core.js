@@ -7,6 +7,7 @@ export const DEFAULTS = {
   flagFrac: 0.3, tensionRatio: 0.5, refPct: 95,
   layer: 0.4, beta: 10, overhang: 45, maxTilt: 90, iters: 150, wFid: 4, wUp: 0.5, wLoad: 20,
   seam: 'auto', seamAngle: 0, seamMinTurn: 3, bead: 0.45, glyphCells: 28, diffuseIters: 60,
+  walls: 0, gapFill: true, plainInfillRatio: 2, pathWeightFloor: 0.02,
 };
 
 const TET_NPE = { 3: 4, 6: 10 };
@@ -815,60 +816,291 @@ function nodalAverage(mesh, perTet, dim) {
   return acc;
 }
 
-export function beadPaths(layers, bead, P0, loadedTet, dTet) {
+// 2-adic valuation of an integer (number of times it divides by 2); 99 for zero
+const v2 = (j) => {
+  if (j === 0) return 99;
+  j = Math.abs(j);
+  let k = 0;
+  while ((j & 1) === 0) { j >>= 1; k++; }
+  return k;
+};
+
+// boundary edges of one layer (edges used by one triangle only), as vertex pairs
+function outlineEdges(tri, v0, nv, t0, t1) {
+  const cnt = new Map();
+  for (let t = t0; t < t1; t++) {
+    for (let k = 0; k < 3; k++) {
+      const a = tri[t * 3 + k] - v0, b = tri[t * 3 + ((k + 1) % 3)] - v0;
+      const key = Math.min(a, b) * nv + Math.max(a, b);
+      cnt.set(key, (cnt.get(key) || 0) + 1);
+    }
+  }
+  const be = [];
+  for (const [key, c] of cnt) if (c === 1) be.push(Math.floor(key / nv) + v0, (key % nv) + v0);
+  return be;
+}
+
+// distance from each vertex of one layer to the layer outline (its boundary edges), capped at dmax
+function outlineDistance(pos, be, v0, nv, dmax) {
+  const D = new Float64Array(nv).fill(dmax);
+  if (!be.length) return D;
+  const h = dmax, grid = new Map();
+  const cell = (x, y, z) => `${Math.floor(x / h)},${Math.floor(y / h)},${Math.floor(z / h)}`;
+  for (let k = 0; k < be.length; k += 2) {
+    const a = be[k], b = be[k + 1];
+    const lo = [0, 1, 2].map((c) => Math.floor(Math.min(pos[a * 3 + c], pos[b * 3 + c]) / h));
+    const hi = [0, 1, 2].map((c) => Math.floor(Math.max(pos[a * 3 + c], pos[b * 3 + c]) / h));
+    for (let i = lo[0]; i <= hi[0]; i++) for (let j = lo[1]; j <= hi[1]; j++) for (let m = lo[2]; m <= hi[2]; m++) {
+      const key = `${i},${j},${m}`;
+      let list = grid.get(key);
+      if (!list) grid.set(key, (list = []));
+      list.push(k);
+    }
+  }
+  for (let v = 0; v < nv; v++) {
+    const o = (v + v0) * 3, px = pos[o], py = pos[o + 1], pz = pos[o + 2];
+    const ci = Math.floor(px / h), cj = Math.floor(py / h), cm = Math.floor(pz / h);
+    let best = dmax;
+    for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) for (let m = cm - 1; m <= cm + 1; m++) {
+      const list = grid.get(`${i},${j},${m}`);
+      if (!list) continue;
+      for (const k of list) {
+        const a = be[k] * 3, b = be[k + 1] * 3;
+        const ex = pos[b] - pos[a], ey = pos[b + 1] - pos[a + 1], ez = pos[b + 2] - pos[a + 2];
+        const L2 = ex * ex + ey * ey + ez * ez || 1e-30;
+        let s = ((px - pos[a]) * ex + (py - pos[a + 1]) * ey + (pz - pos[a + 2]) * ez) / L2;
+        s = s < 0 ? 0 : s > 1 ? 1 : s;
+        const d = Math.hypot(px - pos[a] - s * ex, py - pos[a + 1] - s * ey, pz - pos[a + 2] - s * ez);
+        if (d < best) best = d;
+      }
+    }
+    D[v] = best;
+  }
+  return D;
+}
+
+// Bead widths that tile the layer: from each bead point, look sideways (perpendicular to the bead, in the
+// layer) for the nearest other bead or the layer outline. A neighbouring bead's gap is shared half and half;
+// the gap to the outline belongs to this bead. Width = left share + right share, 0.6 to 1.5 bead widths.
+function fitWidths(pts, nrm, width, pathStart, p0, pos, be, bead) {
+  const p1 = pts.length / 3;
+  if (p1 <= p0) return;
+  const R = 1.5 * bead, h = 1.0, grid = new Map();
+  const segs = [];  // [x0,y0,z0,x1,y1,z1, path, i0, kind(0 bead, 1 outline)]
+  let k0 = 0;
+  while (k0 + 1 < pathStart.length && pathStart[k0 + 1] <= p0) k0++;
+  const pathOf = new Int32Array(p1 - p0);
+  for (let k = k0; k + 1 < pathStart.length; k++) {
+    for (let i = Math.max(pathStart[k], p0); i < pathStart[k + 1]; i++) pathOf[i - p0] = k;
+    for (let i = Math.max(pathStart[k], p0) + 1; i < pathStart[k + 1]; i++) segs.push([i - 1, i, k, 0]);
+  }
+  for (let q = 0; q < be.length; q += 2) segs.push([be[q], be[q + 1], -1, 1]);
+  const P = (sg, e) => (sg[3] ? pos : pts);
+  segs.forEach((sg, idx) => {
+    const A = P(sg), a = sg[0] * 3, b = sg[1] * 3;
+    const lo = [0, 1, 2].map((c) => Math.floor((Math.min(A[a + c], A[b + c]) - R) / h));
+    const hi = [0, 1, 2].map((c) => Math.floor((Math.max(A[a + c], A[b + c]) + R) / h));
+    for (let i = lo[0]; i <= hi[0]; i++) for (let j = lo[1]; j <= hi[1]; j++) for (let m = lo[2]; m <= hi[2]; m++) {
+      const key = `${i},${j},${m}`;
+      let l = grid.get(key);
+      if (!l) grid.set(key, (l = []));
+      l.push(idx);
+    }
+  });
+  const out = new Float64Array(p1 - p0);
+  for (let i = p0; i < p1; i++) {
+    const k = pathOf[i - p0], s0 = pathStart[k], s1 = pathStart[k + 1] - 1;
+    const ia = Math.max(s0, i - 1), ib = Math.min(s1, i + 1);
+    let tx = pts[ib * 3] - pts[ia * 3], ty = pts[ib * 3 + 1] - pts[ia * 3 + 1], tz = pts[ib * 3 + 2] - pts[ia * 3 + 2];
+    const tl = Math.hypot(tx, ty, tz);
+    if (tl < 1e-9) { out[i - p0] = width[i]; continue; }
+    tx /= tl; ty /= tl; tz /= tl;
+    const nx = nrm[i * 3], ny = nrm[i * 3 + 1], nz = nrm[i * 3 + 2];
+    let sx = ny * tz - nz * ty, sy = nz * tx - nx * tz, sz = nx * ty - ny * tx;
+    const sl = Math.hypot(sx, sy, sz) || 1;
+    sx /= sl; sy /= sl; sz /= sl;
+    const ox = pts[i * 3], oy = pts[i * 3 + 1], oz = pts[i * 3 + 2];
+    const share = [R / 2, R / 2];
+    const list = grid.get(`${Math.floor(ox / h)},${Math.floor(oy / h)},${Math.floor(oz / h)}`) || [];
+    for (const idx of list) {
+      const sg = segs[idx];
+      if (sg[2] === k && Math.min(Math.abs(sg[0] - i), Math.abs(sg[1] - i)) <= 3) continue;
+      const A = P(sg), a = sg[0] * 3, b = sg[1] * 3;
+      // segment in the local frame (u along the bead, v sideways)
+      const ax = A[a] - ox, ay = A[a + 1] - oy, az = A[a + 2] - oz, bx = A[b] - ox, by = A[b + 1] - oy, bz = A[b + 2] - oz;
+      const ua = ax * tx + ay * ty + az * tz, va = ax * sx + ay * sy + az * sz;
+      const ub = bx * tx + by * ty + bz * tz, vb = bx * sx + by * sy + bz * sz;
+      if ((ua > 0) === (ub > 0) && ua !== 0 && ub !== 0) continue;
+      const v = ua === ub ? Math.min(Math.abs(va), Math.abs(vb)) * Math.sign(va) : va + (vb - va) * (0 - ua) / (ub - ua);
+      const d = Math.abs(v);
+      if (d < 1e-6 || d > R) continue;
+      const side = v > 0 ? 0 : 1, sh = sg[3] ? d : d / 2;
+      if (sh < share[side]) share[side] = sh;
+    }
+    out[i - p0] = Math.max(0.6 * bead, Math.min(1.5 * bead, share[0] + share[1]));
+  }
+  for (let i = p0; i < p1; i++) width[i] = out[i - p0];
+}
+
+// Bead paths on each layer: contour lines of the path field P, one bead apart.
+// Gap fill: where contours drift apart (spacing ratio r = 1 / |grad P| above 1.4) extra contours are
+// laid between them at half, quarter or eighth steps; where they bunch (r below 0.7) every second or
+// fourth contour is dropped. Each bead takes the width of its local spacing, 0.7 to 1.4 bead widths.
+// Inserted beads shorter than minFrag mm are dropped. Walls: opt.walls loops following the layer outline
+// (holes included); the infill is clipped where it would run into them.
+export function beadPaths(layers, bead, P0, loadedTet, dTet, opt = {}) {
   // dTet: element bead direction (nt*3); gives each segment's angle to the load in loaded tets
   const { pos, nrm, P, gm, tri, vStart, tStart, tetOfTri } = layers;
+  const F = opt.fill === false ? 0 : 3, nWalls = opt.walls || 0, minFrag = opt.minFrag ?? 4;
+  const Dc = nWalls * bead, dmax = Dc + 3;
+  const levelOf = (r) => (F ? Math.max(-2, Math.min(F, Math.ceil(Math.log2(r / 1.4)))) : 0);
+  const step = bead / 2 ** F;
   const nL = vStart.length - 1;
-  const pts = [], nrmOut = [], thick = [], ptLoaded = [], ptAngle = [], ptTet = [], pathStart = [0], pathLayer = [];
+  const pts = [], nrmOut = [], thick = [], width = [], ptLoaded = [], ptAngle = [], ptTet = [], pathStart = [0], pathLayer = [], pathKind = [];
   const segAng = [], segLen = [];
-  let cur = null, totalLen = 0;
+  let cur = null, totalLen = 0, areaFill = 0;
   for (let L = 0; L < nL; L++) {
-    const v0 = vStart[L], nv = vStart[L + 1] - v0;
+    const v0 = vStart[L], nv = vStart[L + 1] - v0, t0 = tStart[L], t1 = tStart[L + 1];
     if (nv === 0) continue;
+    // spacing ratio per vertex, from the surface gradient of P, smoothed
+    const rV = new Float64Array(nv), aV = new Float64Array(nv), rT = new Float64Array(t1 - t0), aT = new Float64Array(t1 - t0);
+    for (let t = t0; t < t1; t++) {
+      const ia = tri[t * 3], ib = tri[t * 3 + 1], ic = tri[t * 3 + 2];
+      const ux = pos[ib * 3] - pos[ia * 3], uy = pos[ib * 3 + 1] - pos[ia * 3 + 1], uz = pos[ib * 3 + 2] - pos[ia * 3 + 2];
+      const wx = pos[ic * 3] - pos[ia * 3], wy = pos[ic * 3 + 1] - pos[ia * 3 + 1], wz = pos[ic * 3 + 2] - pos[ia * 3 + 2];
+      let nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+      const A2 = Math.hypot(nx, ny, nz);
+      let g = 1;
+      if (A2 > 1e-12) {
+        nx /= A2; ny /= A2; nz /= A2;
+        let gx = 0, gy = 0, gz = 0;
+        const vs = [ia, ib, ic];
+        for (let i = 0; i < 3; i++) {
+          const p1 = vs[(i + 1) % 3], p2 = vs[(i + 2) % 3];
+          const ex = pos[p2 * 3] - pos[p1 * 3], ey = pos[p2 * 3 + 1] - pos[p1 * 3 + 1], ez = pos[p2 * 3 + 2] - pos[p1 * 3 + 2];
+          const pv = P[vs[i]] / A2;
+          gx += (ny * ez - nz * ey) * pv; gy += (nz * ex - nx * ez) * pv; gz += (nx * ey - ny * ex) * pv;
+        }
+        g = Math.hypot(gx, gy, gz);
+      }
+      rT[t - t0] = 1 / Math.max(g, 1 / 64);
+      aT[t - t0] = A2 / 2;
+    }
+    const rRaw = Float64Array.from(rT);
+    for (let it = 0; it < 4; it++) {
+      rV.fill(0); aV.fill(0);
+      for (let t = t0; t < t1; t++) for (let k = 0; k < 3; k++) {
+        const v = tri[t * 3 + k] - v0;
+        rV[v] += rT[t - t0] * aT[t - t0]; aV[v] += aT[t - t0];
+      }
+      for (let v = 0; v < nv; v++) rV[v] = aV[v] > 0 ? rV[v] / aV[v] : 1;
+      for (let t = t0; t < t1; t++) rT[t - t0] = (rV[tri[t * 3] - v0] + rV[tri[t * 3 + 1] - v0] + rV[tri[t * 3 + 2] - v0]) / 3;
+    }
+    // plain infill where the bead field is weak (spacing ratio above rFall): straight lines at +45 / -45
+    const rFall = opt.fallback ?? 0, Qv = rFall ? new Float64Array(nv) : null;
+    if (Qv) {
+      const c = Math.SQRT1_2, sg = L % 2 ? -1 : 1;
+      for (let v = 0; v < nv; v++) Qv[v] = (pos[(v + v0) * 3] + sg * pos[(v + v0) * 3 + 1]) * c;
+    }
+    const be = outlineEdges(tri, v0, nv, t0, t1);
+    const Dv = nWalls ? outlineDistance(pos, be, v0, nv, dmax) : null;
+    const layerPt0 = pts.length / 3;
+
     const pointKey = new Map();
-    const pP = [], pN = [], pT = [], pLevel = [], pL = [], nb1 = [], nb2 = [], te1 = [], te2 = [];
-    const numericKey = nv * nv * 1e5 < 2 ** 52;
-    const ip = (a, b, l, val) => {
+    const pP = [], pN = [], pT = [], pW = [], pD = [], pKind = [], pLevel = [], pL = [], nb1 = [], nb2 = [], te1 = [], te2 = [];
+    const numericKey = nv * nv * 3e5 < 2 ** 52;
+    const push = (x, y, z, nx, ny, nz, th, w, d, kind, lev) => {
+      pP.push(x, y, z); pN.push(nx, ny, nz); pT.push(th); pW.push(w); pD.push(d); pKind.push(kind); pLevel.push(lev);
+      pL.push(0); nb1.push(-1); nb2.push(-1); te1.push(-1); te2.push(-1);
+      return pLevel.length - 1;
+    };
+    // point where field Fv crosses val on edge a-b; keyed so neighbouring triangles share it
+    const ip = (a, b, l, val, Fv, fo, kind, lev) => {
       const u = Math.min(a, b), w = Math.max(a, b);
-      const key = numericKey ? ((u - v0) * nv + (w - v0)) * 100000 + l : `${u},${w},${l}`;
+      const key = numericKey ? ((u - v0) * nv + (w - v0)) * 300000 + l : `${u},${w},${l}`;
       let id = pointKey.get(key);
       if (id !== undefined) return id;
-      const t = (val - P[a]) / (P[b] - P[a] || 1e-15);
-      pP.push(pos[a * 3] + t * (pos[b * 3] - pos[a * 3]), pos[a * 3 + 1] + t * (pos[b * 3 + 1] - pos[a * 3 + 1]),
-        pos[a * 3 + 2] + t * (pos[b * 3 + 2] - pos[a * 3 + 2]));
+      const fa = Fv[a - fo], fb = Fv[b - fo];
+      const t = (val - fa) / (fb - fa || 1e-15);
       let nx = nrm[a * 3] + t * (nrm[b * 3] - nrm[a * 3]), ny = nrm[a * 3 + 1] + t * (nrm[b * 3 + 1] - nrm[a * 3 + 1]),
         nz = nrm[a * 3 + 2] + t * (nrm[b * 3 + 2] - nrm[a * 3 + 2]);
       const m = Math.hypot(nx, ny, nz) || 1;
-      pN.push(nx / m, ny / m, nz / m);
-      pT.push(gm[a] + t * (gm[b] - gm[a]));
-      pLevel.push(l); pL.push(0); nb1.push(-1); nb2.push(-1); te1.push(-1); te2.push(-1);
-      id = pLevel.length - 1;
+      const d = Dv ? Dv[a - v0] + t * (Dv[b - v0] - Dv[a - v0]) : dmax;
+      id = push(pos[a * 3] + t * (pos[b * 3] - pos[a * 3]), pos[a * 3 + 1] + t * (pos[b * 3 + 1] - pos[a * 3 + 1]),
+        pos[a * 3 + 2] + t * (pos[b * 3 + 2] - pos[a * 3 + 2]), nx / m, ny / m, nz / m, gm[a] + t * (gm[b] - gm[a]),
+        kind === 2 ? bead : 0, d, kind, lev);
       pointKey.set(key, id);
       return id;
+    };
+    const lerpPt = (i, j, s) => {
+      const q = (arr, k) => arr[i * 3 + k] + s * (arr[j * 3 + k] - arr[i * 3 + k]);
+      return push(q(pP, 0), q(pP, 1), q(pP, 2), q(pN, 0), q(pN, 1), q(pN, 2), pT[i] + s * (pT[j] - pT[i]),
+        pW[i] + s * (pW[j] - pW[i]), Dc, pKind[i], pLevel[i]);
     };
     const link = (a, b, e) => {
       if (nb1[a] < 0) { nb1[a] = b; te1[a] = e; } else { nb2[a] = b; te2[a] = e; }
       if (nb1[b] < 0) { nb1[b] = a; te1[b] = e; } else { nb2[b] = a; te2[b] = e; }
     };
     const segTet = (a, b) => (nb1[a] === b ? te1[a] : te2[a]);
-    for (let t = tStart[L]; t < tStart[L + 1]; t++) {
+    // one contour segment of field Fv at value val inside triangle t
+    const cross = (t, Fv, fo, val, l, kind, lev) => {
       const a = tri[t * 3], b = tri[t * 3 + 1], c = tri[t * 3 + 2];
+      const sa = Fv[a - fo] > val, sb = Fv[b - fo] > val, sc = Fv[c - fo] > val;
+      const ns = sa + sb + sc;
+      if (ns === 0 || ns === 3) return null;
+      let lone, o1, o2;
+      if (sa !== sb && sa !== sc) { lone = a; o1 = b; o2 = c; }
+      else if (sb !== sa && sb !== sc) { lone = b; o1 = c; o2 = a; }
+      else { lone = c; o1 = a; o2 = b; }
+      const i1 = ip(lone, o1, l, val, Fv, fo, kind, lev), i2 = ip(lone, o2, l, val, Fv, fo, kind, lev);
+      return i1 !== i2 ? [i1, i2] : null;
+    };
+    for (let t = t0; t < t1; t++) {
+      const a = tri[t * 3], b = tri[t * 3 + 1], c = tri[t * 3 + 2];
+      const e = tetOfTri[t], ld = loadedTet && loadedTet[e];
+      // walls
+      for (let k = 0; k < nWalls; k++) {
+        const val = (k + 0.5) * bead;
+        const sg = cross(t, Dv, v0, val, 290000 + k, 2, -1e6 + k);
+        if (sg) { link(sg[0], sg[1], e); if (ld) pL[sg[0]] = pL[sg[1]] = 1; }
+      }
+      // infill
+      if (Dv && Dv[a - v0] < Dc && Dv[b - v0] < Dc && Dv[c - v0] < Dc) continue;
+      const segs = [];
+      if (Qv && rT[t - t0] > rFall) {
+        const qa = Qv[a - v0], qb = Qv[b - v0], qc = Qv[c - v0];
+        const q0 = Math.ceil(Math.min(qa, qb, qc) / bead), q1 = Math.floor(Math.max(qa, qb, qc) / bead);
+        for (let q = q0; q <= q1; q++) {
+          const sg = cross(t, Qv, v0, q * bead, 250000 + q, 3, 5e5 + q);
+          if (sg) { if (bead > pW[sg[0]]) pW[sg[0]] = bead; if (bead > pW[sg[1]]) pW[sg[1]] = bead; segs.push(sg); }
+        }
+      } else {
       const pa = P[a], pb = P[b], pc = P[c];
       const mn = Math.min(pa, pb, pc), mx = Math.max(pa, pb, pc);
-      const l0 = Math.ceil((mn - P0) / bead), l1 = Math.floor((mx - P0) / bead);
-      for (let l = l0; l <= l1; l++) {
-        const val = P0 + l * bead;
+      const mt = levelOf(rT[t - t0]), need = F - mt, stride = 2 ** Math.max(need, 0), dj = step * stride;
+      // exact spacing of contours in this triangle, as a bead width
+      const wt = bead * Math.max(0.7, Math.min(1.45, rRaw[t - t0] / 2 ** mt));
+      const k0 = Math.ceil((mn - P0) / dj), k1 = Math.floor((mx - P0) / dj);
+      for (let kk = k0; kk <= k1; kk++) {
+        const j = kk * stride, val = P0 + j * step;
         if (!(val >= mn && val < mx)) continue;
-        const sa = pa > val, sb = pb > val, sc = pc > val;
-        const ns = sa + sb + sc;
-        if (ns === 0 || ns === 3) continue;
-        let lone, o1, o2;
-        if (sa !== sb && sa !== sc) { lone = a; o1 = b; o2 = c; }
-        else if (sb !== sa && sb !== sc) { lone = b; o1 = c; o2 = a; }
-        else { lone = c; o1 = a; o2 = b; }
-        const i1 = ip(lone, o1, l, val), i2 = ip(lone, o2, l, val);
-        if (i1 !== i2) link(i1, i2, tetOfTri[t]);
-        if (loadedTet && loadedTet[tetOfTri[t]]) { pL[i1] = 1; pL[i2] = 1; }
+        const sg = cross(t, P, 0, val, j + 100000, v2(j) >= F ? 0 : 1, j);
+        if (!sg) continue;
+        if (wt > pW[sg[0]]) pW[sg[0]] = wt;
+        if (wt > pW[sg[1]]) pW[sg[1]] = wt;
+        segs.push(sg);
+      }
+      }
+      for (const sg of segs) {
+        let [i1, i2] = sg;
+        if (Dv) {
+          const d1 = pD[i1], d2 = pD[i2];
+          if (d1 < Dc && d2 < Dc) continue;
+          if (d1 < Dc) i1 = lerpPt(i1, i2, (Dc - d1) / (d2 - d1));
+          else if (d2 < Dc) i2 = lerpPt(i1, i2, (d1 - Dc) / (d1 - d2));
+        }
+        link(i1, i2, e);
+        if (ld) { pL[i1] = 1; pL[i2] = 1; }
       }
     }
     // chain into polylines
@@ -889,10 +1121,19 @@ export function beadPaths(layers, bead, P0, loadedTet, dTet) {
     };
     for (let i = 0; i < np; i++) if (!used[i] && (nb1[i] < 0 || nb2[i] < 0)) polys.push(walk(i));
     for (let i = 0; i < np; i++) if (!used[i]) { const s = walk(i); s.push(s[0]); polys.push(s); }
-    // order: by bead level, then nearest end first
+    const plen = (poly) => {
+      let s = 0;
+      for (let k = 1; k < poly.length; k++) {
+        const i = poly[k], j = poly[k - 1];
+        s += Math.hypot(pP[i * 3] - pP[j * 3], pP[i * 3 + 1] - pP[j * 3 + 1], pP[i * 3 + 2] - pP[j * 3 + 2]);
+      }
+      return s;
+    };
+    // walls first, then infill by level, nearest end first
     polys.sort((A, B) => pLevel[A[0]] - pLevel[B[0]]);
     for (const poly of polys) {
       if (poly.length < 2) continue;
+      if (pKind[poly[0]] === 1 && plen(poly) < minFrag) continue;
       if (cur) {
         const s = poly[0], e = poly[poly.length - 1];
         const ds = (pP[s * 3] - cur[0]) ** 2 + (pP[s * 3 + 1] - cur[1]) ** 2 + (pP[s * 3 + 2] - cur[2]) ** 2;
@@ -905,6 +1146,7 @@ export function beadPaths(layers, bead, P0, loadedTet, dTet) {
         pts.push(pP[i * 3], pP[i * 3 + 1], pP[i * 3 + 2]);
         nrmOut.push(pN[i * 3], pN[i * 3 + 1], pN[i * 3 + 2]);
         thick.push(pT[i]);
+        width.push(pW[i]);
         ptLoaded.push(pL[i]);
         ptAngle.push(255);
         ptTet.push(-1);
@@ -913,6 +1155,7 @@ export function beadPaths(layers, bead, P0, loadedTet, dTet) {
           const sx = pP[i * 3] - pP[j * 3], sy = pP[i * 3 + 1] - pP[j * 3 + 1], sz = pP[i * 3 + 2] - pP[j * 3 + 2];
           const len = Math.hypot(sx, sy, sz);
           totalLen += len;
+          areaFill += len * 0.5 * (pW[i] + pW[j]);
           const e = segTet(j, i);
           ptTet[ptTet.length - 1] = e;
           if (dTet && e >= 0 && loadedTet && loadedTet[e] && len > 1e-9) {
@@ -929,12 +1172,19 @@ export function beadPaths(layers, bead, P0, loadedTet, dTet) {
       cur = [pP[last * 3], pP[last * 3 + 1], pP[last * 3 + 2]];
       pathStart.push(pts.length / 3);
       pathLayer.push(L);
+      pathKind.push(pKind[poly[0]]);
     }
+    if (opt.fitWidth !== false) fitWidths(pts, nrmOut, width, pathStart, layerPt0, pos, be, bead);
+  }
+  areaFill = 0;
+  for (let k = 0; k + 1 < pathStart.length; k++) for (let i = pathStart[k] + 1; i < pathStart[k + 1]; i++) {
+    areaFill += Math.hypot(pts[i * 3] - pts[i * 3 - 3], pts[i * 3 + 1] - pts[i * 3 - 2], pts[i * 3 + 2] - pts[i * 3 - 1]) * 0.5 * (width[i] + width[i - 1]);
   }
   return {
-    pts: Float32Array.from(pts), nrm: Float32Array.from(nrmOut), thick: Float32Array.from(thick),
+    pts: Float32Array.from(pts), nrm: Float32Array.from(nrmOut), thick: Float32Array.from(thick), width: Float32Array.from(width),
     ptLoaded: Uint8Array.from(ptLoaded), ptAngle: Uint8Array.from(ptAngle), ptTet: Int32Array.from(ptTet), pathStart: Int32Array.from(pathStart),
-    pathLayer: Int32Array.from(pathLayer), length: totalLen, beadAngle: weightedPercentiles(segAng, segLen, [50, 90]),
+    pathLayer: Int32Array.from(pathLayer), pathKind: Uint8Array.from(pathKind), length: totalLen, areaFill,
+    beadAngle: weightedPercentiles(segAng, segLen, [50, 90]),
   };
 }
 
@@ -1023,7 +1273,10 @@ export function slice(model, mesh, mask, p = DEFAULTS, progress = () => {}) {
     q[o] = ny * bz - nz * by; q[o + 1] = nz * bx - nx * bz; q[o + 2] = nx * by - ny * bx;
   }
   orientField(mesh, q);
-  const solP = solveField(mesh, q, null, null, 'none', 0, pin, 0, null);
+  const magS = Array.from(em.mag).sort((a, b) => a - b), mref = magS[Math.floor(magS.length * 0.95)] || 1;
+  const wP = new Float64Array(nt);
+  for (let e = 0; e < nt; e++) { const r = Math.min(em.mag[e] / mref, 1.5); wP[e] = (p.pathWeightFloor ?? 0.02) + r * r; }
+  const solP = solveField(mesh, q, wP, null, 'none', 0, pin, 0, null);
   const Pn = Float64Array.from(solP.G);
   t = tick('pathField', t);
 
@@ -1041,10 +1294,10 @@ export function slice(model, mesh, mask, p = DEFAULTS, progress = () => {}) {
   t = tick('layers', t);
 
   progress('Bead paths', 0.8);
-  const lp = layerPathField(layers, q);
+  const lp = layerPathField(layers, q, 600, 1e-6, wP);
   let pmin = Infinity;
   for (let i = 0; i < layers.P.length; i++) if (layers.P[i] < pmin) pmin = layers.P[i];
-  const paths = beadPaths(layers, p.bead, pmin + p.bead / 2, em.loaded, em.d);
+  const paths = beadPaths(layers, p.bead, pmin + p.bead / 2, em.loaded, em.d, { walls: Math.round(p.walls || 0), fill: p.gapFill !== false, fallback: p.gapFill === false ? 0 : p.plainInfillRatio ?? 2 });
   t = tick('paths', t);
 
   metrics.layers = levels.length;
@@ -1079,7 +1332,7 @@ export function slice(model, mesh, mask, p = DEFAULTS, progress = () => {}) {
 // Bead spacing field solved on each layer surface: min sum_t area |grad P - q_t|^2 over the layer's
 // triangles (P1 elements, matrix-free CG, Jacobi). A per-layer solve lets the bead direction turn
 // from one layer to the next, which a single 3D field cannot do (twist in a solid section).
-export function layerPathField(layers, q, maxIter = 600, tol = 1e-6) {
+export function layerPathField(layers, q, maxIter = 600, tol = 1e-6, wT = null) {
   const { pos, tri, vStart, tStart, tetOfTri } = layers;
   const P = layers.P;
   const nL = vStart.length - 1;
@@ -1104,7 +1357,7 @@ export function layerPathField(layers, q, maxIter = 600, tol = 1e-6) {
         const ex = ed[i * 3], ey = ed[i * 3 + 1], ez = ed[i * 3 + 2];
         g[i * 3] = (ny * ez - nz * ey) / A2; g[i * 3 + 1] = (nz * ex - nx * ez) / A2; g[i * 3 + 2] = (nx * ey - ny * ex) / A2;
       }
-      const A = A2 / 2, e = tetOfTri[t];
+      const e = tetOfTri[t], A = (A2 / 2) * (wT ? wT[e] : 1);
       const qx = q[e * 3], qy = q[e * 3 + 1], qz = q[e * 3 + 2];
       const vv = [ia - v0, ib - v0, ic - v0];
       for (let i = 0; i < 3; i++) {
@@ -1185,7 +1438,7 @@ export function sliceFlat(model, mesh, mask, p, progress = () => {}) {
       if (P[v] < pmin) pmin = P[v];
     }
   }
-  const paths = beadPaths(layers, p.bead, pmin + p.bead / 2, em.loaded, em.d);
+  const paths = beadPaths(layers, p.bead, pmin + p.bead / 2, em.loaded, em.d, { walls: Math.round(p.walls || 0), fill: false });
   metrics.layers = levels.length;
   metrics.paths = paths.pathLayer.length;
   metrics.waypoints = paths.pts.length / 3;

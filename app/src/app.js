@@ -751,7 +751,7 @@ function slice() {
 }
 
 // ------------------------------------------------------------ inputs
-const PKEYS = ['flagFrac', 'tensionRatio', 'layer', 'beta', 'overhang', 'maxTilt', 'seam', 'seamAngle', 'wLoad', 'bead'];
+const PKEYS = ['flagFrac', 'tensionRatio', 'layer', 'beta', 'overhang', 'maxTilt', 'seam', 'seamAngle', 'wLoad', 'bead', 'walls'];
 function syncInputs() {
   for (const k of PKEYS) { const el = $(`#p-${k}`); if (el) el.value = P[k]; }
   $('#m-pivot').value = M.pivot; $('#m-speed').value = M.speed; $('#m-fil').value = M.fil;
@@ -875,7 +875,7 @@ function exportAs(kind) {
   } else if (kind === 'gcode') {
     const L = M.pivot, area = Math.PI * (M.fil / 2) ** 2, F = Math.round(M.speed * 60);
     const out = [`; Thari Slicer 1A, experimental 5-axis head G-code${S.mode === 'flat' ? ', flat reference slice' : ''}`, `; X Y Z = head pivot (B and C axes intersect there), ${L} mm above the nozzle tip along the nozzle axis`,
-      `; B = nozzle tilt from vertical, C = azimuth about Z, degrees. Part frame = FEA frame, mm`, `; bead ${P.bead} mm, layer ${P.layer} mm nominal, filament ${M.fil} mm`,
+      `; B = nozzle tilt from vertical, C = azimuth about Z, degrees. Part frame = FEA frame, mm`, `; bead ${P.bead} mm nominal (each move carries its own width), ${P.walls || 0} walls, layer ${P.layer} mm nominal, filament ${M.fil} mm`,
       'G21', 'G90', 'M83', `G1 F${F}`];
     const mv = (i) => {
       const x = Pth.pts[i * 3] + L * Pth.nrm[i * 3], y = Pth.pts[i * 3 + 1] + L * Pth.nrm[i * 3 + 1], z = Pth.pts[i * 3 + 2] + L * Pth.nrm[i * 3 + 2];
@@ -888,7 +888,8 @@ function exportAs(kind) {
       out.push(`G0 ${mv(a)}`);
       for (let i = a + 1; i < Pth.pathStart[j + 1]; i++) {
         const seg = Math.hypot(Pth.pts[i * 3] - Pth.pts[i * 3 - 3], Pth.pts[i * 3 + 1] - Pth.pts[i * 3 - 2], Pth.pts[i * 3 + 2] - Pth.pts[i * 3 - 1]);
-        const e = (seg * P.bead * Pth.thick[i]) / area;
+        const w = Pth.width ? 0.5 * (Pth.width[i] + Pth.width[i - 1]) : P.bead;
+        const e = (seg * w * Pth.thick[i]) / area;
         out.push(`G1 ${mv(i)} E${e.toFixed(5)}`);
       }
     }
