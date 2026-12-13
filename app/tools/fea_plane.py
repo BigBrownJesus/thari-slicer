@@ -339,6 +339,7 @@ def failure(S, frames, ply):
 
 
 def main():
+    global R, D
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--beads", required=True, help="Thari bead segments from tools/beads_dump.mjs")
     ap.add_argument("--walls", type=int, default=2)
@@ -349,8 +350,12 @@ def main():
     ap.add_argument("--hmin", type=float, default=0.25)
     ap.add_argument("--hfil", type=float, default=0.12)
     ap.add_argument("--hmax", type=float, default=1.0)
+    ap.add_argument("--hole", type=float, default=D, help="pin hole diameter, mm")
+    ap.add_argument("--radius", type=float, default=R, help="inside fillet radius, mm (match the .frd)")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
+    R = a.radius
+    D = a.hole
     os.makedirs(a.out, exist_ok=True)
     ply = PETG if a.material == "petg" else cf_petg(a.g12_scale, a.s12_scale)
     lam = lam_constants(ply, [45, -45])
@@ -393,7 +398,8 @@ def main():
     d, t = res["default"], res["thari"]
     res["ratio_peak"] = round(np.sqrt(d["peakFI"] / t["peakFI"]), 3)
     res["ratio_1mm2"] = round(np.sqrt(d["worst1mm2FI"] / t["worst1mm2FI"]), 3)
-    with open(os.path.join(a.out, f"plane_{a.material}_w{a.walls}_g{a.g12_scale}_s{a.s12_scale}.json"), "w") as f:
+    res["radius"] = R
+    with open(os.path.join(a.out, f"plane_{a.material}_w{a.walls}_r{R}_g{a.g12_scale}_s{a.s12_scale}.json"), "w") as f:
         json.dump(res, f, indent=1)
     print(json.dumps({k: res[k] for k in ("material", "walls", "elements", "ratio_peak", "ratio_1mm2")}),
           "| default", round(d["firstFailureN_1mm2"]), "N in", d["peakIn"], "at", d["peakAt"],

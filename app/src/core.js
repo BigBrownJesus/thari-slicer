@@ -661,14 +661,22 @@ export function solveField(mesh, tgt, wt, S, mode, delta, pin, pinValue, x0) {
 
 const LONE_OTHERS = [[1, 2, 3], [0, 2, 3], [0, 1, 3], [0, 1, 2]];
 
-function levelBuckets(nt, Ge, c0, step, nL) {
+function levelBuckets(nt, Ge, levels) {
+  const nL = levels.length;
+  const c0 = levels[0], step = nL > 1 ? levels[1] - levels[0] : 1;
+  let uniform = true;
+  for (let k = 2; k < nL; k++) if (Math.abs(levels[k] - levels[k - 1] - step) > 1e-9 * Math.max(1, Math.abs(step))) { uniform = false; break; }
+  // first level >= g (binary search), for unevenly spaced levels
+  const lower = (g) => { let lo = 0, hi = nL; while (lo < hi) { const m = (lo + hi) >> 1; if (levels[m] < g) lo = m + 1; else hi = m; } return lo; };
   const cnt = new Int32Array(nL + 1);
   const range = new Int32Array(nt * 2);
   for (let e = 0; e < nt; e++) {
     let mn = Infinity, mx = -Infinity;
     for (let k = 0; k < 4; k++) { const g = Ge[e * 4 + k]; if (g < mn) mn = g; if (g > mx) mx = g; }
     // widened by one level each side; the marching step re-checks the crossing exactly
-    let k0 = Math.ceil((mn - c0) / step) - 1, k1 = Math.floor((mx - c0) / step) + 1;
+    let k0, k1;
+    if (uniform) { k0 = Math.ceil((mn - c0) / step) - 1; k1 = Math.floor((mx - c0) / step) + 1; }
+    else { k0 = lower(mn) - 1; k1 = lower(mx); }
     k0 = Math.max(k0, 0); k1 = Math.min(k1, nL - 1);
     range[e * 2] = k0; range[e * 2 + 1] = k1;
     for (let k = k0; k <= k1; k++) cnt[k + 1]++;
@@ -683,8 +691,7 @@ export function extractLayers(mesh, Ge, S, levels, fields) {
   // fields: { P: Float64Array(nc), Nn: Float64Array(nc*3), gm: Float64Array(nc) }
   const { X, T, nt } = mesh;
   const nL = levels.length;
-  const step = nL > 1 ? levels[1] - levels[0] : 1;
-  const { ptr, list } = levelBuckets(nt, Ge, levels[0], step, nL);
+  const { ptr, list } = levelBuckets(nt, Ge, levels);
   const pos = [], nrm = [], pv = [], gmv = [], tri = [], tetOfTri = [], onSkinEdge = [];
   const vStart = new Int32Array(nL + 1), tStart = new Int32Array(nL + 1);
   const nc = mesh.nc;
@@ -781,25 +788,84 @@ function diffuseDirections(mesh, d, loaded, iters) {
   return out;
 }
 
-function orientField(mesh, q) {
-  // make the line field q sign-consistent across face neighbours (BFS)
+function orientField(mesh, q, w = null) {
+  // make the line field q sign-consistent across face neighbours. With weights w (element stress), the
+  // orientation spreads from the most stressed element along the strongest links first (a maximum spanning
+  // tree), so any seam where the signs cannot agree falls in lightly loaded material, not at a hot spot.
   const { nt, adjPtr, adj } = mesh;
-  const seen = new Uint8Array(nt), queue = new Int32Array(nt);
-  for (let s = 0; s < nt; s++) {
-    if (seen[s]) continue;
-    let h = 0, t = 0;
-    queue[t++] = s; seen[s] = 1;
-    while (h < t) {
-      const e = queue[h++];
-      for (let k = adjPtr[e]; k < adjPtr[e + 1]; k++) {
-        const j = adj[k];
-        if (seen[j]) continue;
-        seen[j] = 1;
-        if (q[j * 3] * q[e * 3] + q[j * 3 + 1] * q[e * 3 + 1] + q[j * 3 + 2] * q[e * 3 + 2] < 0) {
-          q[j * 3] = -q[j * 3]; q[j * 3 + 1] = -q[j * 3 + 1]; q[j * 3 + 2] = -q[j * 3 + 2];
+  const seen = new Uint8Array(nt);
+  if (!w) {
+    const queue = new Int32Array(nt);
+    for (let s = 0; s < nt; s++) {
+      if (seen[s]) continue;
+      let h = 0, t = 0;
+      queue[t++] = s; seen[s] = 1;
+      while (h < t) {
+        const e = queue[h++];
+        for (let k = adjPtr[e]; k < adjPtr[e + 1]; k++) {
+          const j = adj[k];
+          if (seen[j]) continue;
+          seen[j] = 1;
+          if (q[j * 3] * q[e * 3] + q[j * 3 + 1] * q[e * 3 + 1] + q[j * 3 + 2] * q[e * 3 + 2] < 0) {
+            q[j * 3] = -q[j * 3]; q[j * 3 + 1] = -q[j * 3 + 1]; q[j * 3 + 2] = -q[j * 3 + 2];
+          }
+          queue[t++] = j;
         }
-        queue[t++] = j;
       }
+    }
+    return;
+  }
+  // binary max-heap of [weight, from, to]
+  const hw = [], hf = [], ht = [];
+  const push = (wt, f, to) => {
+    let i = hw.length;
+    hw.push(wt); hf.push(f); ht.push(to);
+    while (i > 0) {
+      const pa = (i - 1) >> 1;
+      if (hw[pa] >= hw[i]) break;
+      [hw[pa], hw[i]] = [hw[i], hw[pa]]; [hf[pa], hf[i]] = [hf[i], hf[pa]]; [ht[pa], ht[i]] = [ht[i], ht[pa]];
+      i = pa;
+    }
+  };
+  const pop = () => {
+    const top = [hw[0], hf[0], ht[0]];
+    const lw = hw.pop(), lf = hf.pop(), lt = ht.pop();
+    if (hw.length) {
+      hw[0] = lw; hf[0] = lf; ht[0] = lt;
+      let i = 0;
+      for (;;) {
+        const a = 2 * i + 1, b = a + 1;
+        let m = i;
+        if (a < hw.length && hw[a] > hw[m]) m = a;
+        if (b < hw.length && hw[b] > hw[m]) m = b;
+        if (m === i) break;
+        [hw[m], hw[i]] = [hw[i], hw[m]]; [hf[m], hf[i]] = [hf[i], hf[m]]; [ht[m], ht[i]] = [ht[i], ht[m]];
+        i = m;
+      }
+    }
+    return top;
+  };
+  const order = Array.from({ length: nt }, (_, i) => i).sort((a, b) => w[b] - w[a]);
+  const grow = (e) => {
+    for (let k = adjPtr[e]; k < adjPtr[e + 1]; k++) {
+      const j = adj[k];
+      if (seen[j]) continue;
+      const c = Math.abs(q[j * 3] * q[e * 3] + q[j * 3 + 1] * q[e * 3 + 1] + q[j * 3 + 2] * q[e * 3 + 2]);
+      push(Math.min(w[e], w[j]) * c, e, j);
+    }
+  };
+  for (const s of order) {
+    if (seen[s]) continue;
+    seen[s] = 1;
+    grow(s);
+    while (hw.length) {
+      const [, e, j] = pop();
+      if (seen[j]) continue;
+      seen[j] = 1;
+      if (q[j * 3] * q[e * 3] + q[j * 3 + 1] * q[e * 3 + 1] + q[j * 3 + 2] * q[e * 3 + 2] < 0) {
+        q[j * 3] = -q[j * 3]; q[j * 3 + 1] = -q[j * 3 + 1]; q[j * 3 + 2] = -q[j * 3 + 2];
+      }
+      grow(j);
     }
   }
 }
@@ -1272,10 +1338,10 @@ export function slice(model, mesh, mask, p = DEFAULTS, progress = () => {}) {
     bx /= m; by /= m; bz /= m;
     q[o] = ny * bz - nz * by; q[o + 1] = nz * bx - nx * bz; q[o + 2] = nx * by - ny * bx;
   }
-  orientField(mesh, q);
   const magS = Array.from(em.mag).sort((a, b) => a - b), mref = magS[Math.floor(magS.length * 0.95)] || 1;
   const wP = new Float64Array(nt);
   for (let e = 0; e < nt; e++) { const r = Math.min(em.mag[e] / mref, 1.5); wP[e] = (p.pathWeightFloor ?? 0.02) + r * r; }
+  orientField(mesh, q, wP);
   const solP = solveField(mesh, q, wP, null, 'none', 0, pin, 0, null);
   const Pn = Float64Array.from(solP.G);
   t = tick('pathField', t);
@@ -1448,6 +1514,94 @@ export function sliceFlat(model, mesh, mask, p, progress = () => {}) {
   const sk = mesh.skinTri, skinG = new Float32Array(sk.length);
   for (let k = 0; k < sk.length; k++) skinG[k] = G[sk[k]];
   return { metrics, layers, paths, skinG, G, Ge, nAch, em, delta: 0, mTurn: 0 };
+}
+
+// Thari bead directions on flat layers, for a 3-axis printer. levels: the heights to cut at (mid-height of
+// each printed layer); thick: each layer's thickness. Same bead field, gap fill, walls and plain infill as
+// slice(), but the layers stay planar.
+export function slicePlanar(model, mesh, mask, p, levels, thick) {
+  const t0 = Date.now();
+  const em = elementMask(model, mesh, mask);
+  const { nt, nc, T, X } = mesh;
+  // lightly stressed material takes its bead direction from the loaded material around it, not from its own
+  // near-zero (noisy) stress directions
+  if (p.lowStressFrac > 0) {
+    const ms = Array.from(em.mag).sort((a, b) => a - b), ref = ms[Math.floor(ms.length * 0.95)] || 1;
+    for (let e = 0; e < nt; e++) if (em.mag[e] < p.lowStressFrac * ref) em.loaded[e] = 0;
+  }
+  const G = new Float64Array(nc);
+  for (let i = 0; i < nc; i++) G[i] = X[i * 3 + 2];
+  const Ge = new Float64Array(nt * 4);
+  for (let e = 0; e < nt; e++) for (let k = 0; k < 4; k++) Ge[e * 4 + k] = G[T[e * 4 + k]];
+  let dd;
+  if (p.outlinePull > 0) {
+    // unloaded material: directions diffused from the loaded material, pulled towards the nearest outline
+    // tangent (beads run parallel to the edge where nothing asks otherwise)
+    const sk = mesh.skinTri, sn = mesh.skinNrm, fx = [], fy = [], tx = [], ty = [];
+    for (let f = 0; f < sk.length / 3; f++) {
+      const nx = sn[f * 3], ny = sn[f * 3 + 1], m = Math.hypot(nx, ny);
+      if (Math.abs(sn[f * 3 + 2]) > 0.5 || m < 1e-9) continue;
+      let cx = 0, cy = 0;
+      for (let k = 0; k < 3; k++) { cx += X[sk[f * 3 + k] * 3] / 3; cy += X[sk[f * 3 + k] * 3 + 1] / 3; }
+      fx.push(cx); fy.push(cy); tx.push(-ny / m); ty.push(nx / m);
+    }
+    const tan = new Float64Array(nt * 2);
+    for (let e = 0; e < nt; e++) {
+      let cx = 0, cy = 0;
+      for (let k = 0; k < 4; k++) { cx += X[T[e * 4 + k] * 3] / 4; cy += X[T[e * 4 + k] * 3 + 1] / 4; }
+      let best = Infinity, bi = -1;
+      for (let f = 0; f < fx.length; f++) { const d2 = (fx[f] - cx) ** 2 + (fy[f] - cy) ** 2; if (d2 < best) { best = d2; bi = f; } }
+      if (bi >= 0) { tan[e * 2] = tx[bi]; tan[e * 2 + 1] = ty[bi]; }
+    }
+    const { adjPtr, adj } = mesh, k = p.outlinePull;
+    dd = Float64Array.from(em.d);
+    for (let e = 0; e < nt; e++) if (!em.loaded[e]) { dd[e * 3] = tan[e * 2]; dd[e * 3 + 1] = tan[e * 2 + 1]; dd[e * 3 + 2] = 0; }
+    for (let it = 0; it < p.diffuseIters; it++) {
+      const prev = Float64Array.from(dd);
+      for (let e = 0; e < nt; e++) {
+        if (em.loaded[e]) continue;
+        const o = e * 3;
+        let ax = 0.25 * prev[o], ay = 0.25 * prev[o + 1];
+        const st = tan[e * 2] * prev[o] + tan[e * 2 + 1] * prev[o + 1] >= 0 ? k : -k;
+        ax += st * tan[e * 2]; ay += st * tan[e * 2 + 1];
+        for (let a = adjPtr[e]; a < adjPtr[e + 1]; a++) {
+          const j = adj[a] * 3, sg = prev[j] * prev[o] + prev[j + 1] * prev[o + 1] >= 0 ? 1 : -1;
+          ax += sg * prev[j]; ay += sg * prev[j + 1];
+        }
+        const m = Math.hypot(ax, ay);
+        if (m > 1e-12) { dd[o] = ax / m; dd[o + 1] = ay / m; dd[o + 2] = 0; }
+      }
+    }
+  } else dd = diffuseDirections(mesh, em.d, em.loaded, p.diffuseIters);
+  const q = new Float64Array(nt * 3);
+  for (let e = 0; e < nt; e++) {
+    const o = e * 3;
+    let bx = dd[o], by = dd[o + 1];
+    let m = Math.hypot(bx, by);
+    if (m < 1e-6) { bx = 1; by = 0; m = 1; }
+    bx /= m; by /= m;
+    q[o] = -by; q[o + 1] = bx; q[o + 2] = 0;
+  }
+  const magS = Array.from(em.mag).sort((a, b) => a - b), mref = magS[Math.floor(magS.length * 0.95)] || 1;
+  const wP = new Float64Array(nt);
+  for (let e = 0; e < nt; e++) { const r = Math.min(em.mag[e] / mref, 1.5); wP[e] = (p.pathWeightFloor ?? 0.02) + r * r; }
+  orientField(mesh, q, wP);
+  let pin = 0;
+  for (let i = 1; i < nc; i++) if (X[i * 3 + 2] < X[pin * 3 + 2]) pin = i;
+  const solP = solveField(mesh, q, wP, null, 'none', 0, pin, 0, null);
+  const Nn = new Float64Array(nc * 3);
+  for (let i = 0; i < nc; i++) Nn[i * 3 + 2] = 1;
+  const layers = extractLayers(mesh, Ge, null, levels, { P: Float64Array.from(solP.G), Nn, gm: new Float64Array(nc).fill(1) });
+  // per-vertex thickness of its printed layer
+  for (let L = 0; L < levels.length; L++) for (let v = layers.vStart[L]; v < layers.vStart[L + 1]; v++) layers.gm[v] = thick[L];
+  layerPathField(layers, q, 600, 1e-6, wP);
+  let pmin = Infinity;
+  for (let i = 0; i < layers.P.length; i++) if (layers.P[i] < pmin) pmin = layers.P[i];
+  const paths = beadPaths(layers, p.bead, pmin + p.bead / 2, em.loaded, em.d,
+    { walls: Math.round(p.walls || 0), fill: p.gapFill !== false, fallback: p.gapFill === false ? 0 : p.plainInfillRatio ?? 2 });
+  const metrics = { layers: levels.length, paths: paths.pathLayer.length, pathLengthM: Math.round(paths.length / 10) / 100,
+    beadAngleMedian: paths.beadAngle[0], beadAngleP90: paths.beadAngle[1], totalMs: Date.now() - t0 };
+  return { metrics, layers, paths, em };
 }
 
 export function layerMetrics(mesh, em, nAch, gm, p, delta, mTurn) {

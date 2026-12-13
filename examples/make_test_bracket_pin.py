@@ -98,11 +98,16 @@ def write_inp(path, pts, tets, force):
 
 
 def main():
+    global R, D
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", default="bracket_pin")
     ap.add_argument("--size", type=float, default=2.0, help="max element size, mm")
     ap.add_argument("--force", type=float, default=100.0, help="pull between the pins, N")
+    ap.add_argument("--hole", type=float, default=D, help="pin hole diameter, mm")
+    ap.add_argument("--radius", type=float, default=R, help="inside fillet radius, mm")
     args = ap.parse_args()
+    R = args.radius
+    D = args.hole
     os.makedirs(args.out, exist_ok=True)
     pts, tets = build(args.out, args.size)
     print(f"mesh: {len(pts)} nodes, {len(tets)} C3D10 elements")
